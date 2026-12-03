@@ -226,44 +226,7 @@ namespace MoldeMVC_Core.Controllers
         // ============================================================
         private (bool elegible, string texto) Evaluar(Reserva reserva, Asignacion a, Vuelo? vuelo)
         {
-            if (a.checkIn != null && a.checkIn.estado == "COMPLETADO")
-            {
-                return (false, "Check-in ya completado.");
-            }
-            if (reserva.estado != "CONFIRMADA" || a.estado != "CONFIRMADA")
-            {
-                return (false, "Disponible solo para reservas pagadas (la reserva está " + reserva.EstadoTexto.ToLower() + ").");
-            }
-            if (vuelo == null)
-            {
-                return (false, "No se encontró el vuelo.");
-            }
-            if (vuelo.estado == "CANCELADO")
-            {
-                return (false, "El vuelo fue cancelado.");
-            }
-            if (vuelo.estado == "COMPLETADO")
-            {
-                return (false, "El vuelo ya salió.");
-            }
-
-            var salida = ServicioReservas.SalidaUtc(vuelo);
-            var apertura = salida.AddHours(-HorasApertura);
-            var cierre = salida.AddMinutes(-MinutosCierre);
-            var ahora = DateTime.UtcNow;
-            if (ahora < apertura)
-            {
-                return (false, "Aún no está habilitado: abre el " + Local(apertura) + " (" + HorasApertura + " h antes de la salida).");
-            }
-            if (ahora > cierre)
-            {
-                return (false, "Check-in cerrado desde el " + Local(cierre) + " (" + MinutosCierre + " min antes de la salida).");
-            }
-            return (true, "Habilitado hasta el " + Local(cierre) + ".");
+            return a.EvaluarElegibilidadCheckIn(reserva, vuelo, DateTime.UtcNow, HorasApertura, MinutosCierre);
         }
-
-        // Hora de Ecuador para mostrar al usuario
-        private static string Local(DateTime utc) =>
-            (utc - ServicioReservas.DesfaseEcuador).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
     }
 }

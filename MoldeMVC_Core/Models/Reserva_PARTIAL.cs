@@ -70,6 +70,61 @@ namespace MoldeMVC_Core.Models
         [BsonIgnore, ValidateNever]
         public bool PuedeCancelar => MotivoNoCancelable == null;
 
+        public static bool EsTransicionValida(string desde, string hacia)
+        {
+            return desde switch
+            {
+                "PENDIENTE" => hacia == "CONFIRMADA" || hacia == "CANCELADA" || hacia == "EXPIRADA",
+                "CONFIRMADA" => hacia == "CANCELADA",
+                _ => false
+            };
+        }
+
+        public string? MotivoNoPagable(DateTime ahoraUtc)
+        {
+            if (estado != "PENDIENTE")
+            {
+                return "La reserva " + CodigoTexto + " ya no admite pagos (estado: " + EstadoTexto.ToLowerInvariant() + ").";
+            }
+            if (fechaExpiracion.HasValue && fechaExpiracion.Value <= ahoraUtc)
+            {
+                return "La reserva " + CodigoTexto + " expiró y ya no admite pagos.";
+            }
+            return null;
+        }
+
+        public string? EvaluarCancelacion(IEnumerable<Asignacion> asignaciones, IEnumerable<Vuelo> vuelos,
+            DateTime ahoraUtc, int horasCancelacionPagada, bool porAerolinea = false)
+        {
+            if (estado == "CANCELADA" || estado == "EXPIRADA")
+            {
+                return "La reserva ya está " + estado.ToLowerInvariant() + ".";
+            }
+            if (porAerolinea)
+            {
+                return EsTransicionValida(estado, "CANCELADA") ? null : "La reserva no puede cancelarse en su estado actual.";
+            }
+
+            var listaVuelos = vuelos.ToList();
+            var salida = listaVuelos.Count == 0 ? (DateTime?)null : listaVuelos.Min(v => v.SalidaProgramadaUtc);
+            if (salida == null || salida <= ahoraUtc)
+            {
+                return "El vuelo ya salió; la reserva no puede cancelarse.";
+            }
+            if (estado == "CONFIRMADA")
+            {
+                if (salida.Value.AddHours(-horasCancelacionPagada) < ahoraUtc)
+                {
+                    return "Las reservas pagadas solo pueden cancelarse hasta " + horasCancelacionPagada + " horas antes de la salida.";
+                }
+                if (asignaciones.Any(a => a.checkIn != null && a.checkIn.estado == "COMPLETADO"))
+                {
+                    return "La reserva tiene pasajeros con check-in completado; no puede cancelarse.";
+                }
+            }
+            return EsTransicionValida(estado, "CANCELADA") ? null : "La reserva no puede cancelarse en su estado actual.";
+        }
+
         [BsonIgnore, ValidateNever]
         public DateTime? FechaViaje => Vuelos.Count == 0 ? null : Vuelos.Min(v => v.fechaOperacion);
 

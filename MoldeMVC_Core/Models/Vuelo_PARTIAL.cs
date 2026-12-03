@@ -12,6 +12,8 @@ namespace MoldeMVC_Core.Models
     [ModelMetadataType(typeof(VueloMetadata))]
     public partial class Vuelo
     {
+        public static readonly TimeSpan DesfaseEcuador = TimeSpan.FromHours(5);
+
         // ---------- CAMPOS DEL FORMULARIO (no se guardan en MongoDB) ----------
         [BsonIgnore]
         public int? frecuenciaIdSql { get; set; }
@@ -69,6 +71,88 @@ namespace MoldeMVC_Core.Models
 
         [BsonIgnore, ValidateNever]
         public string ClaseDisponibilidad => AsientosDisponibles == null ? "text-bg-secondary" : AsientosDisponibles == 0 ? "text-bg-danger" : "text-bg-success";
+
+        [BsonIgnore, ValidateNever]
+        public DateTime SalidaProgramadaUtc => ObtenerHorarioUtc(frecuencia?.horaSalida);
+
+        [BsonIgnore, ValidateNever]
+        public DateTime LlegadaProgramadaUtc => ObtenerHorarioUtc(frecuencia?.horaLlegada);
+
+        public string? MotivoNoReservable(int cantidadPasajeros, DateTime ahoraUtc)
+        {
+            if (estado == "CANCELADO")
+            {
+                return "Vuelo cancelado.";
+            }
+            if (estado == "COMPLETADO")
+            {
+                return "El vuelo ya salió.";
+            }
+            if (estado != "PROGRAMADO" && estado != "CONFIRMADO")
+            {
+                return "Este vuelo no admite reservas.";
+            }
+            if (frecuencia == null || !HorarioValido())
+            {
+                return "El horario del vuelo no es válido.";
+            }
+
+            int dia = ((int)fechaOperacion.DayOfWeek + 6) % 7 + 1;
+            if (dia != frecuencia.diaSemana)
+            {
+                return "La fecha del vuelo no corresponde al día autorizado por su frecuencia.";
+            }
+            if (SalidaProgramadaUtc <= ahoraUtc)
+            {
+                return "El vuelo ya salió.";
+            }
+            if (aeronave == null)
+            {
+                return "Este vuelo aún no tiene aeronave asignada; sus asientos no pueden reservarse.";
+            }
+
+            int capacidad = Math.Min(7, aeronave.capacidadAsientos);
+            if (capacidad < 1)
+            {
+                return "La aeronave no tiene una capacidad de asientos válida.";
+            }
+            if (cantidadPasajeros < 1 || cantidadPasajeros > capacidad)
+            {
+                return "Seleccione entre 1 y " + capacidad + " pasajeros.";
+            }
+            return null;
+        }
+
+        public string? MotivoDisponibilidadOperativa(bool rutaActiva, bool frecuenciaActiva, string? estadoAeronave)
+        {
+            if (!rutaActiva || !frecuenciaActiva)
+            {
+                return "La ruta o su frecuencia no están disponibles para reservas.";
+            }
+            if (aeronave == null || estadoAeronave != "DISPONIBLE")
+            {
+                return "La aeronave no está habilitada para nuevas reservas.";
+            }
+            return null;
+        }
+
+        private bool HorarioValido()
+        {
+            return TimeSpan.TryParse(frecuencia.horaSalida, CultureInfo.InvariantCulture, out var salida)
+                && TimeSpan.TryParse(frecuencia.horaLlegada, CultureInfo.InvariantCulture, out var llegada)
+                && salida >= TimeSpan.Zero
+                && salida < TimeSpan.FromDays(1)
+                && llegada > salida
+                && llegada < TimeSpan.FromDays(1);
+        }
+
+        private DateTime ObtenerHorarioUtc(string? hora)
+        {
+            var fechaUtc = DateTime.SpecifyKind(fechaOperacion.Date, DateTimeKind.Utc);
+            return TimeSpan.TryParse(hora, CultureInfo.InvariantCulture, out var horaLocal)
+                ? fechaUtc + horaLocal + DesfaseEcuador
+                : DateTime.MinValue;
+        }
 
         private static string Hora(string hora)
         {

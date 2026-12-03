@@ -58,6 +58,44 @@ namespace MoldeMVC_Core.Models
 
         [BsonIgnore, ValidateNever]
         public bool Activa => estado == "PENDIENTE" || estado == "CONFIRMADA";
+
+        public (bool Elegible, string Motivo) EvaluarElegibilidadCheckIn(Reserva reserva, Vuelo? vuelo,
+            DateTime ahoraUtc, int horasApertura, int minutosCierre)
+        {
+            if (checkIn != null && checkIn.estado == "COMPLETADO")
+            {
+                return (false, "Check-in ya completado.");
+            }
+            if (reserva.estado != "CONFIRMADA" || estado != "CONFIRMADA")
+            {
+                return (false, "Disponible solo para reservas pagadas (la reserva está " + reserva.EstadoTexto.ToLowerInvariant() + ").");
+            }
+            if (vuelo == null)
+            {
+                return (false, "No se encontró el vuelo.");
+            }
+            if (vuelo.estado == "CANCELADO")
+            {
+                return (false, "El vuelo fue cancelado.");
+            }
+            if (vuelo.estado == "COMPLETADO" || vuelo.SalidaProgramadaUtc <= ahoraUtc)
+            {
+                return (false, "El vuelo ya salió.");
+            }
+
+            var salida = vuelo.SalidaProgramadaUtc;
+            var apertura = salida.AddHours(-horasApertura);
+            var cierre = salida.AddMinutes(-minutosCierre);
+            if (ahoraUtc < apertura)
+            {
+                return (false, "Aún no está habilitado: abre el " + (apertura - Vuelo.DesfaseEcuador).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture) + " (" + horasApertura + " h antes de la salida).");
+            }
+            if (ahoraUtc >= cierre)
+            {
+                return (false, "Check-in cerrado desde el " + (cierre - Vuelo.DesfaseEcuador).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture) + " (" + minutosCierre + " min antes de la salida).");
+            }
+            return (true, "Habilitado hasta el " + (cierre - Vuelo.DesfaseEcuador).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture) + ".");
+        }
     }
 
     public class AsignacionMetadata

@@ -33,12 +33,7 @@ namespace MoldeMVC_Core.Services
         // ---------------------------------------------------------------
         public static bool EsTransicionValida(string desde, string hacia)
         {
-            return desde switch
-            {
-                "PENDIENTE" => hacia == "CONFIRMADA" || hacia == "CANCELADA" || hacia == "EXPIRADA",
-                "CONFIRMADA" => hacia == "CANCELADA",
-                _ => false
-            };
+            return Reserva.EsTransicionValida(desde, hacia);
         }
 
         // Titular de la reserva o personal autorizado (RF-033, CP-016)
@@ -54,21 +49,14 @@ namespace MoldeMVC_Core.Services
         // ---------------------------------------------------------------
         // Fechas del vuelo: fechaOperacion (sin hora) + hora de la frecuencia
         // ---------------------------------------------------------------
-        public static DateTime SalidaUtc(Vuelo vuelo) => Combinar(vuelo.fechaOperacion, vuelo.frecuencia.horaSalida);
+        public static DateTime SalidaUtc(Vuelo vuelo) => vuelo.SalidaProgramadaUtc;
 
-        public static DateTime Llegada(Vuelo vuelo) => Combinar(vuelo.fechaOperacion, vuelo.frecuencia.horaLlegada);
+        public static DateTime Llegada(Vuelo vuelo) => vuelo.LlegadaProgramadaUtc;
 
         // Las horas de las frecuencias son hora local de Ecuador continental (UTC-5, sin horario de verano).
         // fechaOperacion se guarda como la fecha local a las 00:00 UTC; para comparar con DateTime.UtcNow
         // se suma la hora local y el desfase de 5 horas.
-        public static readonly TimeSpan DesfaseEcuador = TimeSpan.FromHours(5);
-
-        private static DateTime Combinar(DateTime fecha, string hora)
-        {
-            var baseFecha = DateTime.SpecifyKind(fecha.Date, DateTimeKind.Utc);
-            var local = TimeSpan.TryParse(hora, CultureInfo.InvariantCulture, out var h) ? baseFecha + h : baseFecha;
-            return local + DesfaseEcuador;
-        }
+        public static readonly TimeSpan DesfaseEcuador = Vuelo.DesfaseEcuador;
 
         // Hora actual de Ecuador (para mostrar al usuario)
         public static DateTime AhoraEcuador => DateTime.UtcNow - DesfaseEcuador;
@@ -80,7 +68,7 @@ namespace MoldeMVC_Core.Services
         {
             var ahora = DateTime.UtcNow;
             var filtro = Builders<Reserva>.Filter.Eq(r => r.estado, "PENDIENTE")
-                       & Builders<Reserva>.Filter.Lt(r => r.fechaExpiracion, ahora);
+                       & Builders<Reserva>.Filter.Lte(r => r.fechaExpiracion, ahora);
             var vencidas = await _db.Reservas.Find(filtro).Project(r => r._id).ToListAsync();
             if (vencidas.Count == 0)
             {
@@ -126,34 +114,21 @@ namespace MoldeMVC_Core.Services
             {
                 return "El vuelo seleccionado no existe.";
             }
-            if (vuelo.estado == "CANCELADO")
+            var motivo = vuelo.MotivoNoReservable(cantidadPasajeros, DateTime.UtcNow);
+            if (motivo != null)
             {
-                return "Vuelo cancelado.";
-            }
-            if (vuelo.estado == "COMPLETADO" || SalidaUtc(vuelo) <= DateTime.UtcNow)
-            {
-                return "El vuelo ya salió.";
-            }
-            if (vuelo.estado != "PROGRAMADO" && vuelo.estado != "CONFIRMADO")
-            {
-                return "Este vuelo no admite reservas.";
-            }
-            if (vuelo.aeronave == null)
-            {
-                return "Este vuelo aún no tiene aeronave asignada; sus asientos no pueden reservarse.";
+                return motivo;
             }
 
-            // RT-02: la fecha debe corresponder al dia de la semana de la frecuencia
-            int dia = ((int)vuelo.fechaOperacion.DayOfWeek + 6) % 7 + 1;
-            if (dia != vuelo.frecuencia.diaSemana)
+            var ruta = await _db.Rutas.Find(r => r._id == vuelo.ruta.rutaId).FirstOrDefaultAsync();
+            var frecuencia = ruta?.frecuencias.FirstOrDefault(f => f.idSql == vuelo.frecuencia.idSql);
+            var aeronave = vuelo.aeronave == null
+                ? null
+                : await _db.Aeronaves.Find(a => a._id == vuelo.aeronave.aeronaveId).FirstOrDefaultAsync();
+            motivo = vuelo.MotivoDisponibilidadOperativa(ruta?.activa == true, frecuencia?.activa == true, aeronave?.estado);
+            if (motivo != null)
             {
-                return "La fecha del vuelo no corresponde al día autorizado por su frecuencia.";
-            }
-
-            int maximo = Math.Min(CapacidadMaxima, vuelo.aeronave.capacidadAsientos);
-            if (cantidadPasajeros < 1 || cantidadPasajeros > maximo)
-            {
-                return "Seleccione entre 1 y " + maximo + " pasajeros.";
+                return motivo;
             }
 
             int disponibles = await DisponiblesAsync(vuelo);
@@ -525,32 +500,7 @@ namespace MoldeMVC_Core.Services
         // Indica si una reserva puede cancelarse segun su estado y horario (null = si puede)
         public static string? MotivoNoCancelable(Reserva reserva, IEnumerable<Asignacion> asignaciones, IEnumerable<Vuelo> vuelos, bool porAerolinea = false)
         {
-            if (reserva.estado == "CANCELADA" || reserva.estado == "EXPIRADA")
-            {
-                return "La reserva ya está " + reserva.estado.ToLower() + ".";
-            }
-            if (porAerolinea)
-            {
-                // Cancelación por la aerolínea: no aplican la regla de 24 h, ni la de check-in, ni la de salida
-                return EsTransicionValida(reserva.estado, "CANCELADA") ? null : "La reserva no puede cancelarse en su estado actual.";
-            }
-            var salida = PrimeraSalida(vuelos);
-            if (salida == null || salida <= DateTime.UtcNow)
-            {
-                return "El vuelo ya salió; la reserva no puede cancelarse.";
-            }
-            if (reserva.estado == "CONFIRMADA")
-            {
-                if (salida.Value.AddHours(-HorasCancelacionPagada) < DateTime.UtcNow)
-                {
-                    return "Las reservas pagadas solo pueden cancelarse hasta " + HorasCancelacionPagada + " horas antes de la salida.";
-                }
-                if (asignaciones.Any(a => a.checkIn != null && a.checkIn.estado == "COMPLETADO"))
-                {
-                    return "La reserva tiene pasajeros con check-in completado; no puede cancelarse.";
-                }
-            }
-            return EsTransicionValida(reserva.estado, "CANCELADA") ? null : "La reserva no puede cancelarse en su estado actual.";
+            return reserva.EvaluarCancelacion(asignaciones, vuelos, DateTime.UtcNow, HorasCancelacionPagada, porAerolinea);
         }
 
         public async Task<string?> MotivoNoCancelableAsync(Reserva reserva, bool porAerolinea = false)

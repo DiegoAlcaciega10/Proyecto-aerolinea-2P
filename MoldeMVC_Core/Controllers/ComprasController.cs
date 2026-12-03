@@ -347,15 +347,7 @@ namespace MoldeMVC_Core.Controllers
         // DP-07: null = se puede pagar
         private static string? MotivoNoPagable(Reserva reserva)
         {
-            if (reserva.estado != "PENDIENTE")
-            {
-                return "La reserva " + reserva.CodigoTexto + " ya no admite pagos (estado: " + reserva.EstadoTexto.ToLower() + ").";
-            }
-            if (reserva.fechaExpiracion.HasValue && reserva.fechaExpiracion.Value <= DateTime.UtcNow)
-            {
-                return "La reserva " + reserva.CodigoTexto + " expiró y ya no admite pagos.";
-            }
-            return null;
+            return reserva.MotivoNoPagable(DateTime.UtcNow);
         }
 
         // Una compra principal por reserva: devuelve la vigente (PENDIENTE/PAGADA) o crea una PENDIENTE
