@@ -1,0 +1,41 @@
+@model Vuelo
+
+@{
+    ViewData["Title"] = "Detalle del vuelo";
+    ViewBag.Title = "Detalle del vuelo";
+    ViewData["MostrarLeyenda"] = true;
+}
+
+<h1>Detalle del vuelo</h1>
+<hr />
+<dl class="row">
+    <dt class="col-sm-3">Ruta</dt>
+    <dd class="col-sm-9">@Model.OrigenTexto → @Model.DestinoTexto</dd>
+    <dt class="col-sm-3">Fecha</dt>
+    <dd class="col-sm-9">@Model.DiaTexto @Model.FechaTexto</dd>
+    <dt class="col-sm-3">Horario</dt>
+    <dd class="col-sm-9">@Model.HorarioTexto</dd>
+    <dt class="col-sm-3">Tarifa referencial</dt>
+    <dd class="col-sm-9">@Model.PrecioTexto</dd>
+    <dt class="col-sm-3">Aeronave</dt>
+    <dd class="col-sm-9">@Model.AeronaveTexto</dd>
+    <dt class="col-sm-3">Estado</dt>
+    <dd class="col-sm-9">@Model.estado</dd>
+    <dt class="col-sm-3">Disponibilidad</dt>
+    <dd class="col-sm-9"><span class="badge @Model.ClaseDisponibilidad">@Model.DisponibilidadTexto</span></dd>
+</dl>
+
+<h2 class="h5">Mapa de asientos</h2>
+@if (Model.Asientos.Count > 0)
+{
+    @await Html.PartialAsync("_MapaAsientos", Model.Asientos)
+}
+else
+{
+    <div class="alert alert-warning">El vuelo no tiene aeronave asignada.</div>
+}
+
+<div class="mt-3">
+    <a asp-action="Edit" asp-route-id="@Model._id">Editar</a> |
+    <a asp-action="Index">Volver a la lista</a>
+</div>

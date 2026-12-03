@@ -1,0 +1,25 @@
+@model MoldeMVC_Core.Models.FrecuenciaConRuta
+
+@{
+    ViewData["Title"] = "Eliminar frecuencia";
+    var dias = new[] { "", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo" };
+    var f = Model.Frecuencia;
+}
+
+<h1>Eliminar frecuencia</h1>
+<h4>¿Seguro que desea eliminar esta frecuencia?</h4>
+<hr />
+<dl class="row">
+    <dt class="col-sm-3">Ruta</dt>
+    <dd class="col-sm-9">@Model.RutaTexto</dd>
+    <dt class="col-sm-3">Día</dt>
+    <dd class="col-sm-9">@(f.diaSemana >= 1 && f.diaSemana <= 7 ? dias[f.diaSemana] : "")</dd>
+    <dt class="col-sm-3">Horario</dt>
+    <dd class="col-sm-9">@(f.horaSalida.Length >= 5 ? f.horaSalida.Substring(0, 5) : f.horaSalida) - @(f.horaLlegada.Length >= 5 ? f.horaLlegada.Substring(0, 5) : f.horaLlegada)</dd>
+</dl>
+
+<form asp-action="Delete" asp-route-id="@f.idSql">
+    <div asp-validation-summary="All" class="text-danger"></div>
+    <input type="submit" value="Eliminar" class="btn btn-danger" /> |
+    <a asp-action="Index">Volver a la lista</a>
+</form>

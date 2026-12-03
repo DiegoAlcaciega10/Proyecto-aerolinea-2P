@@ -1,0 +1,26 @@
+@model MoldeMVC_Core.Models.Itinerario
+
+@{
+    ViewData["Title"] = "Eliminar itinerario";
+}
+
+<h1>Eliminar itinerario</h1>
+<h4>¿Seguro que desea eliminar este itinerario?</h4>
+<hr />
+<dl class="row">
+    <dt class="col-sm-3">Referencia</dt>
+    <dd class="col-sm-9">@Model.referencia</dd>
+    <dt class="col-sm-3">Nombre</dt>
+    <dd class="col-sm-9">@Model.nombre</dd>
+    <dt class="col-sm-3">Estado</dt>
+    <dd class="col-sm-9">@Model.estado</dd>
+    <dt class="col-sm-3">Tramos</dt>
+    <dd class="col-sm-9">@Model.tramos.Count</dd>
+</dl>
+
+<form asp-action="Delete" asp-route-id="@Model._id">
+    <div asp-validation-summary="All" class="text-danger"></div>
+    <input type="hidden" asp-for="_id" />
+    <input type="submit" value="Eliminar" class="btn btn-danger" /> |
+    <a asp-action="Index">Volver a la lista</a>
+</form>

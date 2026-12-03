@@ -1,0 +1,38 @@
+@model Vuelo
+@{
+    ViewBag.Title = "Seleccione sus asientos";
+    int cantidad = (int)ViewBag.Cantidad;
+}
+
+@await Html.PartialAsync("_PasosCompra", 1)
+
+<h2>Seleccione sus asientos</h2>
+
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-4"><strong>Vuelo:</strong> VIP@(Model.idSql.ToString("D5")) · @Model.RutaTexto</div>
+            <div class="col-md-4"><strong>Fecha:</strong> @Model.FechaTexto · @Model.HorarioTexto</div>
+            <div class="col-md-4"><strong>Tarifa por pasajero:</strong> @Model.PrecioTexto</div>
+        </div>
+        <div class="mt-2">Elija <strong>@cantidad</strong> @(cantidad == 1 ? "asiento" : "asientos") para @(cantidad == 1 ? "1 pasajero" : cantidad + " pasajeros").</div>
+    </div>
+</div>
+
+@if (TempData["Error"] != null)
+{
+    <div class="alert alert-danger" role="alert">@TempData["Error"]</div>
+}
+<div asp-validation-summary="ModelOnly" class="text-danger"></div>
+
+<form asp-action="SeleccionAsiento" method="post">
+    <input type="hidden" name="vueloId" value="@Model._id" />
+    <input type="hidden" name="pasajeros" value="@cantidad" />
+
+    @await Html.PartialAsync("_MapaAsientos", Model.Asientos)
+
+    <div class="mt-3">
+        <button type="submit" class="btn btn-primary">Continuar con los datos de los pasajeros</button>
+        @Html.ActionLink("Volver a buscar vuelos", "Buscar", "Vuelos", null, new { @class = "btn btn-outline-dark" })
+    </div>
+</form>

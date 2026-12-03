@@ -1,0 +1,116 @@
+@model List<Vuelo>
+@{
+    ViewData["Title"] = "Resultados de vuelos";
+    ViewBag.Title = "Resultados de vuelos";
+    var es = new System.Globalization.CultureInfo("es-EC");
+    var origenId = (string?)ViewData["OrigenId"];
+    var destinoId = (string?)ViewData["DestinoId"];
+    var fecha = (DateTime)ViewData["Fecha"]!;
+    int pasajeros = (int)ViewData["Pasajeros"]!;
+    bool flexible = (bool)ViewData["Flexible"]!;
+    var itinerarios = (List<(Itinerario Itinerario, List<Vuelo> Vuelos)>)ViewData["Itinerarios"]!;
+}
+
+<h2>Resultados de vuelos</h2>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center border rounded p-2 mb-3">
+    <span>
+        <strong>@ViewData["OrigenTexto"] → @ViewData["DestinoTexto"]</strong>
+        · @fecha.ToString("dddd dd/MM/yyyy", es)@(flexible ? " (±3 días)" : "")
+        · @pasajeros @(pasajeros == 1 ? "pasajero" : "pasajeros")
+    </span>
+    <span>
+        @if (!flexible)
+        {
+            <a asp-action="Resultados" asp-route-origenId="@origenId" asp-route-destinoId="@destinoId"
+               asp-route-fecha="@fecha.ToString("yyyy-MM-dd")" asp-route-pasajeros="@pasajeros" asp-route-flexible="true"
+               class="btn btn-outline-secondary btn-sm">Ver ±3 días</a>
+        }
+        <a asp-action="Buscar" asp-route-origenId="@origenId" asp-route-destinoId="@destinoId"
+           asp-route-fecha="@fecha.ToString("yyyy-MM-dd")" asp-route-pasajeros="@pasajeros"
+           class="btn btn-outline-dark btn-sm">Modificar búsqueda</a>
+    </span>
+</div>
+
+@if (Model.Count == 0 && itinerarios.Count == 0)
+{
+    <div class="alert alert-info" role="alert">
+        No hay vuelos disponibles para la ruta y fecha seleccionadas. Pruebe con otra fecha, active la opción de ±3 días
+        o consulte los días de operación de la ruta.
+    </div>
+}
+
+@foreach (var v in Model)
+{
+    bool hayCupo = (v.AsientosDisponibles ?? 0) >= pasajeros;
+    <div class="card mb-3">
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between">
+                <div>
+                    <h5 class="mb-1">@v.HorarioTexto · Directo</h5>
+                    <p class="mb-1">@v.DiaTexto @v.FechaTexto · @v.RutaTexto</p>
+                    @if (hayCupo)
+                    {
+                        <span class="badge text-bg-success">@v.AsientosDisponibles de @v.Capacidad asientos disponibles</span>
+                        if (v.AsientosDisponibles <= 2)
+                        {
+                            <span class="text-warning ms-2">Quedan pocos asientos.</span>
+                        }
+                    }
+                    else
+                    {
+                        <span class="badge text-bg-secondary">Sin asientos suficientes (@v.AsientosDisponibles disponibles)</span>
+                    }
+                </div>
+                <div class="text-end">
+                    <p class="mb-1"><strong>@v.PrecioTexto</strong> USD por pasajero <small class="text-muted">(tarifa referencial)</small></p>
+                </div>
+            </div>
+            <div class="mt-2">
+                <a asp-action="Disponibilidad" asp-route-id="@v._id" asp-route-pasajeros="@pasajeros" class="btn btn-outline-secondary btn-sm">Ver detalles</a>
+                @if (hayCupo)
+                {
+                    <a asp-controller="Reservas" asp-action="SeleccionAsiento" asp-route-vueloId="@v._id" asp-route-pasajeros="@pasajeros" class="btn btn-primary btn-sm">Seleccionar vuelo</a>
+                }
+                else
+                {
+                    <button class="btn btn-primary btn-sm" disabled>Seleccionar vuelo</button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@foreach (var op in itinerarios)
+{
+    var primero = op.Vuelos.First();
+    var ultimo = op.Vuelos.Last();
+    int disp = op.Vuelos.Min(x => x.AsientosDisponibles ?? 0);
+    <div class="card mb-3 destino">
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between">
+                <div>
+                    <h5 class="mb-1">@op.Itinerario.nombre · @(op.Vuelos.Count - 1) @(op.Vuelos.Count - 1 == 1 ? "escala" : "escalas")</h5>
+                    <p class="mb-1">
+                        @primero.ruta.origen.codigoIATA
+                        @foreach (var x in op.Vuelos) { <text> → @x.ruta.destino.codigoIATA</text> }
+                        · @primero.frecuencia.horaSalida.Substring(0, 5) – @ultimo.frecuencia.horaLlegada.Substring(0, 5)
+                        · @primero.DiaTexto @primero.FechaTexto
+                    </p>
+                    <span class="badge @(disp >= pasajeros ? "text-bg-success" : "text-bg-secondary")">@disp asientos disponibles en todos los tramos</span>
+                </div>
+                <div class="text-end">
+                    <p class="mb-1"><strong>$ @op.Vuelos.Sum(x => x.Precio).ToString("N2", System.Globalization.CultureInfo.InvariantCulture)</strong> USD por pasajero</p>
+                </div>
+            </div>
+            <div class="mt-2">
+                <a asp-action="Itinerario" asp-route-id="@op.Itinerario._id" asp-route-pasajeros="@pasajeros" class="btn btn-outline-dark btn-sm">Ver itinerario con escalas</a>
+            </div>
+        </div>
+    </div>
+}
+
+@if (Model.Count > 0 || itinerarios.Count > 0)
+{
+    <p class="text-muted">Horarios sujetos a la programación establecida y disponibilidad real. La disponibilidad se verifica al reservar.</p>
+}

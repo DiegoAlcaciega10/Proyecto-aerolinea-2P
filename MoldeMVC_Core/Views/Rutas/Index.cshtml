@@ -1,0 +1,43 @@
+@model IEnumerable<MoldeMVC_Core.Models.Ruta>
+
+@{
+    ViewData["Title"] = "Rutas";
+}
+
+<h1>Rutas</h1>
+<p>
+    <a asp-action="Create" class="btn btn-primary">Nueva ruta</a>
+    <a asp-controller="Frecuencias" asp-action="Index" class="btn btn-outline-dark">Frecuencias</a>
+</p>
+
+<table class="table table-striped">
+    <thead>
+        <tr>
+            <th>Ruta</th>
+            <th>Origen</th>
+            <th>Destino</th>
+            <th>Tarifa referencial</th>
+            <th>Frecuencias</th>
+            <th>Activa</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var item in Model)
+        {
+            <tr>
+                <td>@item.RutaTexto</td>
+                <td>@item.origen.nombre (@item.origen.localidad)</td>
+                <td>@item.destino.nombre (@item.destino.localidad)</td>
+                <td>$ @item.tarifaReferencial.ToString("N2", System.Globalization.CultureInfo.InvariantCulture)</td>
+                <td>@item.frecuencias.Count</td>
+                <td>@(item.activa ? "Sí" : "No")</td>
+                <td>
+                    <a asp-action="Details" asp-route-id="@item._id">Detalle</a> |
+                    <a asp-action="Edit" asp-route-id="@item._id">Editar</a> |
+                    <a asp-action="Delete" asp-route-id="@item._id">Eliminar</a>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>

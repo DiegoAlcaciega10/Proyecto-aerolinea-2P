@@ -1,0 +1,27 @@
+@model MoldeMVC_Core.Models.FrecuenciaConRuta
+
+@{
+    ViewData["Title"] = "Detalle de la frecuencia";
+    var dias = new[] { "", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo" };
+    var f = Model.Frecuencia;
+}
+
+<h1>Detalle de la frecuencia</h1>
+<hr />
+<dl class="row">
+    <dt class="col-sm-3">Ruta</dt>
+    <dd class="col-sm-9">@Model.RutaTexto</dd>
+    <dt class="col-sm-3">Día</dt>
+    <dd class="col-sm-9">@(f.diaSemana >= 1 && f.diaSemana <= 7 ? dias[f.diaSemana] : "")</dd>
+    <dt class="col-sm-3">Hora de salida</dt>
+    <dd class="col-sm-9">@(f.horaSalida.Length >= 5 ? f.horaSalida.Substring(0, 5) : f.horaSalida)</dd>
+    <dt class="col-sm-3">Hora de llegada</dt>
+    <dd class="col-sm-9">@(f.horaLlegada.Length >= 5 ? f.horaLlegada.Substring(0, 5) : f.horaLlegada)</dd>
+    <dt class="col-sm-3">Activa</dt>
+    <dd class="col-sm-9">@(f.activa ? "Sí" : "No")</dd>
+</dl>
+
+<div>
+    <a asp-action="Edit" asp-route-id="@f.idSql">Editar</a> |
+    <a asp-action="Index">Volver a la lista</a>
+</div>

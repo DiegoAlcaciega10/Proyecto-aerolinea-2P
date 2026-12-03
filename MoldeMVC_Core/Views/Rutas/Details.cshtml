@@ -1,0 +1,43 @@
+@model MoldeMVC_Core.Models.Ruta
+
+@{
+    ViewData["Title"] = "Detalle de la ruta";
+    var dias = new[] { "", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo" };
+}
+
+<h1>Ruta @Model.RutaTexto</h1>
+<hr />
+<dl class="row">
+    <dt class="col-sm-3">Origen</dt>
+    <dd class="col-sm-9">@Model.origen.codigoIATA · @Model.origen.nombre (@Model.origen.localidad)</dd>
+    <dt class="col-sm-3">Destino</dt>
+    <dd class="col-sm-9">@Model.destino.codigoIATA · @Model.destino.nombre (@Model.destino.localidad)</dd>
+    <dt class="col-sm-3">Tarifa referencial</dt>
+    <dd class="col-sm-9">$ @Model.tarifaReferencial.ToString("N2", System.Globalization.CultureInfo.InvariantCulture)</dd>
+    <dt class="col-sm-3">Activa</dt>
+    <dd class="col-sm-9">@(Model.activa ? "Sí" : "No")</dd>
+</dl>
+
+<h4>Frecuencias</h4>
+<table class="table table-sm">
+    <thead>
+        <tr><th>Día</th><th>Salida</th><th>Llegada</th><th>Activa</th><th></th></tr>
+    </thead>
+    <tbody>
+        @foreach (var f in Model.frecuencias.OrderBy(f => f.diaSemana).ThenBy(f => f.horaSalida))
+        {
+            <tr>
+                <td>@(f.diaSemana >= 1 && f.diaSemana <= 7 ? dias[f.diaSemana] : "")</td>
+                <td>@(f.horaSalida.Length >= 5 ? f.horaSalida.Substring(0, 5) : f.horaSalida)</td>
+                <td>@(f.horaLlegada.Length >= 5 ? f.horaLlegada.Substring(0, 5) : f.horaLlegada)</td>
+                <td>@(f.activa ? "Sí" : "No")</td>
+                <td><a asp-controller="Frecuencias" asp-action="Edit" asp-route-id="@f.idSql">Editar</a></td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<div>
+    <a asp-action="Edit" asp-route-id="@Model._id">Editar</a> |
+    <a asp-action="Index">Volver a la lista</a>
+</div>

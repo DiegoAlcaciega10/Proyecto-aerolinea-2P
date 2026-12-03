@@ -1,0 +1,225 @@
+@model Compra
+@{
+    ViewData["Title"] = "Proceso de compra y pago";
+    var reserva = Model.Reserva!;
+    var metodos = (List<Catalogo>)ViewBag.Metodos;
+    var marcas = (List<Catalogo>)ViewBag.Marcas;
+    var activas = reserva.Asignaciones.Where(a => a.Activa).ToList();
+    var asientos = string.Join(", ", activas.Select(a => a.AsientoCodigo));
+}
+
+@await Html.PartialAsync("_PasosCompra", 4)
+<h2>Proceso de compra y pago</h2>
+
+<div class="alert alert-warning" role="alert">
+    <strong>Aviso:</strong> simulación académica: no se realizan cobros reales. Para simular un rechazo use una tarjeta con número válido que termine en 0000
+    (por ejemplo <code>4111 1111 1117 0000</code>); para una aprobación, <code>4111 1111 1111 1111</code>.
+</div>
+
+<div class="row">
+    <div class="col-lg-7">
+        <form asp-action="Pagar" asp-controller="Compras" asp-route-reservaId="@reserva._id" method="post" id="formPago" autocomplete="off">
+            <input type="hidden" asp-for="_id" />
+            <input type="hidden" asp-for="claveIdempotencia" />
+            <p class="text-muted">Los campos marcados con * son obligatorios.</p>
+            <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
+
+            <fieldset class="mb-3">
+                <legend class="form-label fs-6">Método de pago *</legend>
+                @foreach (var m in metodos)
+                {
+                    <div class="form-check form-check-inline">
+                        <input type="radio" name="metodoPagoCodigo" value="@m.codigo" class="form-check-input" id="metodo_@m.codigo" data-nombre="@m.descripcion.Replace(" (simulación académica)", "")" @(Model.metodoPagoCodigo == m.codigo ? "checked" : "") />
+                        <label class="form-check-label" for="metodo_@m.codigo">@m.descripcion.Replace(" (simulación académica)", "")</label>
+                    </div>
+                }
+                <span asp-validation-for="metodoPagoCodigo" class="text-danger d-block"></span>
+            </fieldset>
+
+            <div class="mb-3">
+                <label asp-for="numeroTarjeta" class="form-label">Número de tarjeta *</label>
+                <input asp-for="numeroTarjeta" type="text" class="form-control solo-numeros" autocomplete="off" inputmode="numeric" maxlength="19" placeholder="Solo números" value="" />
+                <div class="form-text">Marca detectada: <strong id="marcaDetectada">—</strong> <span id="ayudaNumero"></span></div>
+                <span asp-validation-for="numeroTarjeta" class="text-danger d-block"></span>
+            </div>
+
+            <div class="mb-3">
+                <label asp-for="nombreTitularForm" class="form-label">Nombre del titular *</label>
+                <input asp-for="nombreTitularForm" class="form-control" placeholder="Como aparece en la tarjeta" />
+                <span asp-validation-for="nombreTitularForm" class="text-danger"></span>
+            </div>
+
+            <div class="row">
+                <div class="col-md-6 mb-3">
+                    <label asp-for="vencimiento" class="form-label">Vencimiento *</label>
+                    <input asp-for="vencimiento" class="form-control" placeholder="MM/AA" maxlength="5" inputmode="numeric" autocomplete="off" />
+                    <span asp-validation-for="vencimiento" class="text-danger"></span>
+                </div>
+                <div class="col-md-6 mb-3">
+                    <label asp-for="cvv" class="form-label">Código de seguridad *</label>
+                    <input asp-for="cvv" type="password" class="form-control solo-numeros" maxlength="4" inputmode="numeric" autocomplete="off" value="" />
+                    <div class="form-text" id="ayudaCodigo">3 dígitos (4 en American Express)</div>
+                    <span asp-validation-for="cvv" class="text-danger d-block"></span>
+                </div>
+            </div>
+
+            <span id="errorCliente" class="text-danger d-block mb-2" role="alert"></span>
+            <button type="button" id="btnPagar" class="btn btn-dark">Pagar @Model.TotalTexto</button>
+            <a class="btn btn-outline-dark" asp-controller="Compras" asp-action="Confirmacion" asp-route-reservaId="@reserva._id">Volver</a>
+        </form>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="card">
+            <div class="card-body">
+                <h5>Resumen de compra</h5>
+                <table class="table table-sm mb-0">
+                    <tr><td>Reserva</td><td>@reserva.CodigoTexto</td></tr>
+                    <tr><td>Ruta</td><td>@reserva.RutaTexto</td></tr>
+                    <tr><td>Fecha</td><td>@reserva.FechaViajeTexto</td></tr>
+                    <tr><td>Pasajeros</td><td>@activas.Select(a => a.pasajeroId).Distinct().Count()</td></tr>
+                    <tr><td>Asientos</td><td>@asientos</td></tr>
+                    <tr><td>Total</td><td><strong>@Model.TotalTexto</strong></td></tr>
+                    <tr><td>Estado de la compra</td><td>@Model.EstadoTexto (intento @Model.IntentoActual)</td></tr>
+                    @if (reserva.fechaExpiracion.HasValue)
+                    {
+                        <tr><td>Reserva retenida hasta</td><td>@reserva.ExpiracionTexto</td></tr>
+                    }
+                </table>
+                <hr />
+                <table class="table table-sm mb-0">
+                    <thead><tr><th>Pasajero</th><th>Vuelo</th><th>Asiento</th><th class="text-end">Importe</th></tr></thead>
+                    @foreach (var a in activas)
+                    {
+                        <tr><td>@a.PasajeroTexto</td><td>@a.VueloTexto</td><td>@a.AsientoCodigo</td><td class="text-end">@a.ImporteTexto</td></tr>
+                    }
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="modalConfirmarPago" tabindex="-1" aria-labelledby="tituloModalPago" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="tituloModalPago">¿Está seguro de que desea realizar este pago?</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <table class="table table-sm mb-0">
+                    <tr><td>Monto total</td><td>@Model.TotalTexto</td></tr>
+                    <tr><td>Ruta</td><td>@reserva.RutaTexto</td></tr>
+                    <tr><td>Fecha del viaje</td><td>@reserva.FechaViajeTexto</td></tr>
+                    <tr><td>Asientos</td><td>@asientos</td></tr>
+                    <tr><td>Método</td><td id="modalMetodo"></td></tr>
+                    <tr><td>Estado</td><td>Pago simulado sin procesar</td></tr>
+                </table>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button type="button" id="btnConfirmarPago" class="btn btn-dark">Pagar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        $(function () {
+            // Catálogo MarcaTarjeta (prefijos, longitud del número y del CVV)
+            var marcas = [
+                @foreach (var m in marcas)
+                {
+                    <text>{ codigo: '@m.codigo', nombre: '@m.descripcion', longitud: @m.longitudNumero, cvv: @m.longitudCodigoSeguridad, prefijos: '@m.prefijosReferencia' },</text>
+                }
+            ];
+            var marcaActual = null;
+
+            function coincide(numero, prefijos) {
+                var tokens = (prefijos || '').split(',');
+                for (var i = 0; i < tokens.length; i++) {
+                    var t = $.trim(tokens[i]);
+                    if (!t) { continue; }
+                    var partes = t.split('-');
+                    if (partes.length === 2) {
+                        var l = partes[0].length;
+                        if (numero.length >= l) {
+                            var v = parseInt(numero.substring(0, l), 10);
+                            if (v >= parseInt(partes[0], 10) && v <= parseInt(partes[1], 10)) { return true; }
+                        }
+                    } else if (numero.indexOf(t) === 0) { return true; }
+                }
+                return false;
+            }
+            function luhn(n) {
+                var suma = 0, doble = false;
+                for (var i = n.length - 1; i >= 0; i--) {
+                    var d = parseInt(n.charAt(i), 10);
+                    if (doble) { d *= 2; if (d > 9) { d -= 9; } }
+                    suma += d; doble = !doble;
+                }
+                return n.length > 0 && suma % 10 === 0;
+            }
+
+            $('.solo-numeros').on('input', function () { this.value = this.value.replace(/\D/g, ''); });
+            $('#vencimiento').on('input', function () {
+                var v = this.value.replace(/\D/g, '').substring(0, 4);
+                this.value = v.length > 2 ? v.substring(0, 2) + '/' + v.substring(2) : v;
+            });
+
+            // Marca detectada con jQuery según el prefijo
+            $('#numeroTarjeta').on('input', function () {
+                var n = this.value;
+                marcaActual = null;
+                for (var i = 0; i < marcas.length; i++) {
+                    if (coincide(n, marcas[i].prefijos)) { marcaActual = marcas[i]; break; }
+                }
+                if (marcaActual) {
+                    $('#marcaDetectada').text(marcaActual.nombre);
+                    $('#ayudaNumero').text('· ' + marcaActual.longitud + ' dígitos');
+                    $('#numeroTarjeta').attr('maxlength', marcaActual.longitud);
+                    $('#cvv').attr('maxlength', marcaActual.cvv);
+                    $('#ayudaCodigo').text(marcaActual.cvv + ' dígitos');
+                } else {
+                    $('#marcaDetectada').text('—');
+                    $('#ayudaNumero').text('');
+                    $('#numeroTarjeta').attr('maxlength', 19);
+                }
+            });
+
+            function validarCliente() {
+                var errores = [], n = $('#numeroTarjeta').val();
+                if (!$('input[name=metodoPagoCodigo]:checked').length) { errores.push('Seleccione el método de pago.'); }
+                if (!marcaActual) { errores.push('No se reconoce la marca de la tarjeta.'); }
+                else {
+                    if (n.length !== marcaActual.longitud) { errores.push('El número debe tener ' + marcaActual.longitud + ' dígitos para ' + marcaActual.nombre + '.'); }
+                    else if (!luhn(n)) { errores.push('El número de tarjeta no es válido.'); }
+                    if ($('#cvv').val().length !== marcaActual.cvv) { errores.push('El código de seguridad debe tener ' + marcaActual.cvv + ' dígitos.'); }
+                }
+                var venc = $('#vencimiento').val();
+                if (/^(0[1-9]|1[0-2])\/\d{2}$/.test(venc)) {
+                    var mes = parseInt(venc.substring(0, 2), 10), anio = 2000 + parseInt(venc.substring(3), 10);
+                    if (new Date(anio, mes, 1) <= new Date()) { errores.push('La tarjeta está vencida.'); }
+                }
+                $('#errorCliente').text(errores.join(' '));
+                return errores.length === 0;
+            }
+
+            // "Pagar" valida y abre el modal; el envío real se hace desde el modal
+            $('#btnPagar').on('click', function () {
+                var valido = $('#formPago').valid();
+                if (!validarCliente() || !valido) { return; }
+                var n = $('#numeroTarjeta').val();
+                var metodo = $('input[name=metodoPagoCodigo]:checked').data('nombre');
+                $('#modalMetodo').text(metodo + ' · ' + marcaActual.nombre + ' **** ' + n.substring(n.length - 4));
+                bootstrap.Modal.getOrCreateInstance(document.getElementById('modalConfirmarPago')).show();
+            });
+            $('#btnConfirmarPago').on('click', function () {
+                $(this).prop('disabled', true).text('Procesando pago simulado…');
+                $('#modalConfirmarPago .btn-outline-secondary').prop('disabled', true);
+                $('#formPago').submit();
+            });
+        });
+    </script>
+}

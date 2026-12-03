@@ -1,0 +1,99 @@
+@using System.Globalization
+@{
+    ViewData["Title"] = "Reportes";
+    var desde = (DateTime)ViewBag.Desde;
+    var hasta = (DateTime)ViewBag.Hasta;
+    string agrupar = ViewBag.Agrupar;
+    bool consultado = ViewBag.Consultado;
+    var filas = consultado ? (List<FilaReporte>)ViewBag.Filas : new List<FilaReporte>();
+    var comercial = consultado ? (List<(string, string)>)ViewBag.Comercial : new List<(string, string)>();
+}
+
+<h2>Reportes</h2>
+<p class="text-muted">Ocupación de vuelos y actividad comercial. Corte: @(((DateTime)ViewBag.Corte).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture)).</p>
+
+@if (ViewBag.Error != null)
+{
+    <div class="alert alert-danger">@ViewBag.Error</div>
+}
+
+<form method="get" asp-action="Reportes" class="row g-2 align-items-end mb-4">
+    <input type="hidden" name="consultar" value="true" />
+    <div class="col-6 col-md-3">
+        <label class="form-label" for="desde">Desde</label>
+        <input type="date" class="form-control" id="desde" name="desde" value="@desde.ToString("yyyy-MM-dd")" required />
+    </div>
+    <div class="col-6 col-md-3">
+        <label class="form-label" for="hasta">Hasta</label>
+        <input type="date" class="form-control" id="hasta" name="hasta" value="@hasta.ToString("yyyy-MM-dd")" required />
+    </div>
+    <div class="col-12 col-md-3">
+        <label class="form-label" for="agrupar">Agrupar por</label>
+        <select class="form-select" id="agrupar" name="agrupar">
+            <option value="VUELO" selected="@(agrupar == "VUELO")">Vuelo</option>
+            <option value="FECHA" selected="@(agrupar == "FECHA")">Fecha</option>
+            <option value="RUTA" selected="@(agrupar == "RUTA")">Ruta</option>
+        </select>
+    </div>
+    <div class="col-12 col-md-3 d-flex flex-wrap gap-2">
+        <button type="submit" class="btn btn-primary">@(consultado ? "Actualizar resultados" : "Consultar")</button>
+        <a class="btn btn-outline-dark" asp-action="Exportar"
+           asp-route-desde="@desde.ToString("yyyy-MM-dd")" asp-route-hasta="@hasta.ToString("yyyy-MM-dd")" asp-route-agrupar="@agrupar">Exportar CSV</a>
+    </div>
+</form>
+
+@if (consultado)
+{
+    <div class="card mb-4">
+        <div class="card-header">Actividad comercial del período (RF-046)</div>
+        <div class="card-body">
+            <div class="row g-3">
+                @foreach (var (k, v) in comercial)
+                {
+                    <div class="col-6 col-md-3">
+                        <div class="text-muted small">@k</div>
+                        <div class="fs-5 fw-bold">@v</div>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">Ocupación por @agrupar.ToLowerInvariant() (RF-045)</div>
+        <div class="table-responsive">
+            <table class="table table-striped mb-0 align-middle">
+                <thead>
+                    <tr><th>@agrupar.Substring(0, 1)@agrupar.Substring(1).ToLowerInvariant()</th><th>Detalle</th><th class="text-end">Vuelos</th><th class="text-end">Capacidad</th><th class="text-end">Ocupados</th><th class="text-end">Disponibles</th><th style="min-width:140px">Ocupación</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var f in filas)
+                    {
+                        <tr>
+                            <td>@f.Clave</td>
+                            <td>@f.Detalle</td>
+                            <td class="text-end">@f.Vuelos</td>
+                            <td class="text-end">@f.Capacidad</td>
+                            <td class="text-end">@f.Ocupados</td>
+                            <td class="text-end">@f.Disponibles</td>
+                            <td>
+                                <div class="progress" role="progressbar" aria-valuenow="@f.Porcentaje.ToString("0", CultureInfo.InvariantCulture)" aria-valuemin="0" aria-valuemax="100">
+                                    <div class="progress-bar" style="width:@f.Porcentaje.ToString("0", CultureInfo.InvariantCulture)%">@f.PorcentajeTexto</div>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                    @if (filas.Count == 0)
+                    {
+                        <tr><td colspan="7" class="text-muted">No hay vuelos en el período seleccionado.</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+else if (ViewBag.Error == null)
+{
+    <div class="alert alert-info">Seleccione el período y el criterio de agrupación y pulse Consultar.</div>
+}
+<a asp-action="Index" class="btn btn-outline-dark mt-3">Volver al dashboard</a>

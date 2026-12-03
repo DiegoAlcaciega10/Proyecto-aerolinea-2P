@@ -1,0 +1,88 @@
+@model List<AsientoVuelo>
+@{
+    // Mapa de asientos (pantallas 7, 8 y detalle de vuelo). Proa a la izquierda; en movil, avion vertical.
+    // ViewData["ModoSeleccion"] == true  -> cada asiento disponible es un checkbox name=NombreCampo (def. "asientos") value=NumeroAsiento
+    // ViewData["MaxSeleccion"]           -> maximo de asientos seleccionables
+    // ViewData["MostrarLeyenda"]         -> muestra la leyenda de colores
+    // ViewData["Seleccionados"]          -> IEnumerable<int> de asientos marcados al cargar (opcional)
+    // ViewData["NombreCampo"]            -> nombre del checkbox (por defecto "asientos"); permite varios mapas en un formulario
+    string nombreCampo = ViewData["NombreCampo"] as string ?? "asientos";
+    bool seleccion = (ViewData["ModoSeleccion"] as bool?) == true;
+    int max = ViewData["MaxSeleccion"] is int m ? m : 1;
+    var marcados = ViewData["Seleccionados"] as IEnumerable<int> ?? Enumerable.Empty<int>();
+    var columnaPorFila = new Dictionary<int, int> { { 1, 2 }, { 2, 3 }, { 3, 5 }, { 4, 6 } };
+    string idMapa = "mapa" + Guid.NewGuid().ToString("N").Substring(0, 8);
+}
+
+<div class="cabina-contenedor" id="@idMapa" data-max="@max">
+    <div class="cabina" role="group" aria-label="Mapa de asientos del Embraer Phenom 300E">
+        <div class="cab-mando">Cabina de mando</div>
+        <div class="cab-pasillo">PASILLO</div>
+        <div class="cab-elemento" style="--c:2; --r:3; --mc:1; --mr:2;">Puerta de acceso</div>
+        <div class="cab-elemento" style="--c:4; --r:1; --mc:3; --mr:4;">Mesa</div>
+        <div class="cab-elemento" style="--c:4; --r:3; --mc:1; --mr:4;">Mesa</div>
+        <div class="cab-elemento" style="--c:7; --r:1; --mc:3; --mr:7;">Baño</div>
+        <div class="cab-elemento" style="--c:7; --r:3; --mc:1; --mr:7;">Equipaje / servicio</div>
+
+        @foreach (var a in Model)
+        {
+            int c = columnaPorFila.GetValueOrDefault(a.Fila, 2);
+            int r = a.Lado == "D" ? 1 : 3;
+            int mc = a.Lado == "D" ? 3 : 1;
+            string lado = a.Lado == "D" ? "lado derecho" : "lado izquierdo";
+            string posicion = "--c:" + c + "; --r:" + r + "; --mc:" + mc + "; --mr:" + c + ";";
+            string etiqueta = "Asiento " + a.Codigo + ", fila " + a.Fila + ", " + lado + ", " + a.EstadoTexto.ToLower();
+
+            if (seleccion)
+            {
+                bool marcado = a.Seleccionable && marcados.Contains(a.NumeroAsiento);
+                <label class="asiento @a.ClaseCss @(marcado ? "asiento-seleccionado" : "")" style="@posicion" aria-label="@etiqueta" title="@a.Ubicacion"
+                       @(a.Seleccionable ? "" : "aria-disabled=true")>
+                    <input type="checkbox" name="@nombreCampo" value="@a.NumeroAsiento" class="chk-asiento visually-hidden"
+                           @(a.Seleccionable ? "" : "disabled") @(marcado ? "checked" : "") />
+                    <strong>@a.Codigo</strong><small class="estado-texto">@a.EstadoTexto</small>
+                </label>
+            }
+            else
+            {
+                <div class="asiento @a.ClaseCss" style="@posicion" aria-label="@etiqueta" title="@a.Ubicacion">
+                    <strong>@a.Codigo</strong><small class="estado-texto">@a.EstadoTexto</small>
+                </div>
+            }
+        }
+    </div>
+</div>
+
+@if ((ViewData["MostrarLeyenda"] as bool?) == true)
+{
+    <div class="leyenda-asientos mt-2">
+        <span><span class="muestra asiento-disponible"></span> Verde · Disponible</span>
+        <span><span class="muestra asiento-reservado"></span> Morado · Reservado (pendiente de pago)</span>
+        <span><span class="muestra asiento-ocupado"></span> Rojo · Ocupado</span>
+        @if (seleccion)
+        {
+            <span><span class="muestra asiento-disponible asiento-seleccionado"></span> Borde negro + ✓ · Su selección actual</span>
+        }
+    </div>
+}
+
+@if (seleccion)
+{
+    <script>
+        (function () {
+            var cont = document.getElementById('@idMapa');
+            if (!cont) { return; }
+            var max = parseInt(cont.getAttribute('data-max'), 10) || 1;
+            cont.addEventListener('change', function (e) {
+                var chk = e.target;
+                if (!chk.classList.contains('chk-asiento')) { return; }
+                var marcados = cont.querySelectorAll('.chk-asiento:checked');
+                if (chk.checked && marcados.length > max) {
+                    chk.checked = false;
+                    alert('Solo puede seleccionar ' + max + (max === 1 ? ' asiento.' : ' asientos.'));
+                }
+                chk.closest('.asiento').classList.toggle('asiento-seleccionado', chk.checked);
+            });
+        })();
+    </script>
+}

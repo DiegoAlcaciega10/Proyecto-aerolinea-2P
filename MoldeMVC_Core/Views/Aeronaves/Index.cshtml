@@ -1,0 +1,38 @@
+@model IEnumerable<MoldeMVC_Core.Models.Aeronave>
+
+@{
+    ViewData["Title"] = "Aeronaves";
+}
+
+<h1>Aeronaves</h1>
+<p><a asp-action="Create" class="btn btn-primary">Nueva aeronave</a></p>
+
+<table class="table table-striped">
+    <thead>
+        <tr>
+            <th>Matrícula</th>
+            <th>Modelo</th>
+            <th>Capacidad</th>
+            <th>Estado</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var item in Model)
+        {
+            <tr>
+                <td>@item.matricula</td>
+                <td>@item.ModeloTexto</td>
+                <td>@item.modelo.capacidadAsientos</td>
+                <td>
+                    <span class="badge @(item.estado == "DISPONIBLE" ? "text-bg-success" : "text-bg-secondary")">@item.estado</span>
+                </td>
+                <td>
+                    <a asp-action="Details" asp-route-id="@item._id">Asientos y asignaciones</a> |
+                    <a asp-action="Edit" asp-route-id="@item._id">Editar</a> |
+                    <a asp-action="Delete" asp-route-id="@item._id">Eliminar</a>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>

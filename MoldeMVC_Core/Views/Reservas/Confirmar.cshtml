@@ -1,0 +1,56 @@
+@model Vuelo
+@{
+    ViewBag.Title = "Confirmar reserva";
+    var curso = (ReservaEnCurso)ViewBag.Curso;
+    var codigos = (List<string>)ViewBag.Asientos;
+    decimal total = (decimal)ViewBag.Total;
+}
+
+@await Html.PartialAsync("_PasosCompra", 3)
+
+<h2>Confirme su reserva</h2>
+
+@if (TempData["Error"] != null)
+{
+    <div class="alert alert-danger" role="alert">@TempData["Error"]</div>
+}
+
+<div class="card mb-3">
+    <div class="card-header">Vuelo</div>
+    <div class="card-body">
+        <p class="mb-1"><strong>VIP@(Model.idSql.ToString("D5"))</strong> · @Model.RutaTexto</p>
+        <p class="mb-1">@Model.OrigenTexto → @Model.DestinoTexto</p>
+        <p class="mb-0">@Model.FechaTexto · @Model.HorarioTexto · @Model.AeronaveTexto</p>
+    </div>
+</div>
+
+<table class="table">
+    <thead>
+        <tr><th>Asiento</th><th>Pasajero</th><th>Documento</th><th class="text-end">Importe</th></tr>
+    </thead>
+    <tbody>
+        @for (int i = 0; i < curso.Pasajeros.Count; i++)
+        {
+            var p = curso.Pasajeros[i];
+            <tr>
+                <td>@codigos[i]</td>
+                <td>@p.nombres @p.apellidos</td>
+                <td>@p.DocumentoTexto</td>
+                <td class="text-end">@Model.PrecioTexto</td>
+            </tr>
+        }
+    </tbody>
+    <tfoot>
+        <tr><th colspan="3" class="text-end">Total</th><th class="text-end">$ @total.ToString("N2", System.Globalization.CultureInfo.InvariantCulture)</th></tr>
+    </tfoot>
+</table>
+
+<div class="alert alert-info">
+    La reserva quedará <strong>pendiente de pago</strong> y se mantendrá durante @ViewBag.Minutos minutos; luego los asientos se liberan.
+</div>
+
+<form asp-action="Confirmar" method="post">
+    <button type="submit" class="btn btn-primary">Confirmar y registrar la reserva</button>
+    @Html.ActionLink("Editar pasajeros", "Pasajeros", null, new { @class = "btn btn-outline-dark" })
+    @Html.ActionLink("Cambiar asientos", "SeleccionAsiento", new { vueloId = Model._id, pasajeros = curso.Asientos.Count }, new { @class = "btn btn-outline-dark" })
+</form>

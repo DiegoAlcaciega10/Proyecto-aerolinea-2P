@@ -1,0 +1,47 @@
+@model MoldeMVC_Core.Models.Aeronave
+
+@{
+    ViewData["Title"] = "Editar aeronave";
+}
+
+<h1>Editar aeronave</h1>
+<hr />
+<div class="row">
+    <div class="col-md-6">
+        <form asp-action="Edit" asp-route-id="@Model._id">
+            <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+            <input type="hidden" asp-for="_id" />
+            <div class="mb-3">
+                <label asp-for="matricula" class="form-label"></label>
+                <input asp-for="matricula" class="form-control" placeholder="AV-03" />
+                <span asp-validation-for="matricula" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="estado" class="form-label"></label>
+                <select asp-for="estado" class="form-select" asp-items="ViewBag.Estados"></select>
+                <span asp-validation-for="estado" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="modeloFabricante" class="form-label"></label>
+                <input asp-for="modeloFabricante" class="form-control" />
+                <span asp-validation-for="modeloFabricante" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="modeloNombre" class="form-label"></label>
+                <input asp-for="modeloNombre" class="form-control" />
+                <span asp-validation-for="modeloNombre" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="modeloCapacidad" class="form-label"></label>
+                <input asp-for="modeloCapacidad" class="form-control" type="number" min="1" max="7" />
+                <span asp-validation-for="modeloCapacidad" class="text-danger"></span>
+                <div class="form-text">Si cambia la capacidad, los asientos se regeneran. Los vuelos que usan esta aeronave se actualizan automáticamente.</div>
+            </div>
+            <input type="submit" value="Guardar" class="btn btn-primary" />
+        </form>
+    </div>
+</div>
+
+<div class="mt-3">
+    <a asp-action="Index">Volver a la lista</a>
+</div>

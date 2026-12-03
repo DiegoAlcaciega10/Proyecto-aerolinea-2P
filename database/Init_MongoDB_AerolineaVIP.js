@@ -1,0 +1,771 @@
+// ==========================================================================
+//  Init_MongoDB_AerolineaVIP.js
+//  Script ÚNICO de inicialización de la base operacional AerolineaVIP_MongoBD
+//  (Primera entrega - Segundo Parcial - Grupo 6)
+//
+//  Contiene, en este orden:
+//    PARTE 1 - Estructura: colecciones con validador $jsonSchema e índices
+//              (Script 1 del grupo).
+//    PARTE 2 - Datos iniciales migrados desde SQL Server (Script 2 del grupo).
+//    PARTE 3 - Índices de concurrencia del enunciado (11.3.6 / 11.3.8).
+//    PARTE 4 - Programación futura de vuelos e itinerarios de Galápagos.
+//
+//  CÓMO EJECUTARLO:
+//    mongosh --file Init_MongoDB_AerolineaVIP.js
+//  (o pegar el contenido en la pestaña mongosh de MongoDB Compass)
+//  ATENCIÓN: borra y vuelve a crear la base AerolineaVIP_MongoBD.
+//  La identidad (usuarios y roles) NO está aquí: vive en SQL Server
+//  (Core_AerolineaVipIdentity.sql + creación por código al iniciar la app).
+// ==========================================================================
+
+// ==========================================================================
+//  SCRIPT 1 - ESTRUCTURA DE LA BASE DE DATOS (AerolineaVIP_MongoBD)
+//
+//  QUE HACE: crea la base AerolineaVIP_MongoBD (borrando la anterior si
+//  existe), las 11 colecciones con su validador $jsonSchema y los indices.
+//  NO inserta datos (eso lo hace el Script 2).
+//
+//  COMO EJECUTARLO (en este orden):
+//    mongosh --file 01_Estructura_AerolineaVIP_Mongo.js
+//    mongosh --file 02_Datos_AerolineaVIP_Mongo.js
+//  (o copiar y pegar el contenido en la pestana mongosh de MongoDB Compass)
+//
+// --------------------------------------------------------------------------
+//  DISEÑO: TABLA SQL (AerolineaVIP, 31 tablas) -> COLECCION MONGO (11)
+//
+//  Tabla(s) SQL                          Coleccion      Tipo        Por que
+//  ------------------------------------  -------------  ----------  --------------------------------------------
+//  14 catalogos (Estado*, TipoDocumento, catalogos      Catalogo    Tablas diminutas de codigo+descripcion: una sola
+//  TipoComprobante, Moneda, MetodoPago,                             coleccion con campo "tipo". Los demas documentos
+//  MarcaTarjeta)                                                    guardan solo el "codigo" (ej. "PROGRAMADO").
+//  Aeropuerto                            aeropuertos    Independ.   Solo 4 registros; se consulta por separado.
+//  Ruta + Frecuencia                     rutas          Embebido    La ruta lleva origen y destino (aeropuertos) y
+//                                                                   sus frecuencias[]: no existen sin la ruta.
+//  ModeloAeronave + Asiento + Aeronave   aeronaves      Embebido    La aeronave lleva su modelo y sus asientos[]:
+//                                                                   siempre se leen juntos.
+//  Vuelo                                 vuelos         Embebido    Lleva ruta (con origen/destino), frecuencia y
+//                                                                   aeronave: Listar/Detalle sin ningun JOIN.
+//  Pasajero                              pasajeros      Independ.   Lleva su tipoDocumento embebido.
+//  Itinerario + TramoItinerario          itinerarios    Emb.+Ref.   tramos[] embebidos; cada tramo referencia a
+//                                                                   un vuelo (vueloId).
+//  Reserva                               reservas       Independ.   Crece con el tiempo. usuarioId es el Id de
+//                                                                   AspNetUsers (SQL Server), sin relacion fisica.
+//  ReservaPasajeroVuelo + CheckIn        asignaciones   Ref.+Emb.   Tabla puente reserva-pasajero-vuelo; crece
+//                                                                   mucho, por eso va con referencias. El check-in
+//                                                                   (1:1) va embebido.
+//  Compra + Pago + Comprobante           compras        Emb.+Ref.   pagos[] y comprobantes[] embebidos (pocos y
+//                                                                   se leen con la compra); reservaId referencia.
+//  DatosEmisor                           datosEmisor    Independ.   Un solo documento.
+//
+//  REGLAS COMUNES
+//  - idSql  : guarda la clave primaria original de SQL Server.
+//  - _id    : ObjectId fijo (lo arma la funcion oid() del Script 2) para
+//             conservar las relaciones. Referencia = ObjectId del otro documento.
+//  - Estados: se guardan como texto del codigo (clave natural de SQL).
+//  - No se migran AspNetUsers/AspNetRoles...: el login sigue en SQL Server.
+// ==========================================================================
+
+use("AerolineaVIP_MongoBD");
+
+// Limpia la base para poder ejecutar el script varias veces.
+db.dropDatabase();
+
+use("AerolineaVIP_MongoBD");
+
+// --------------------------------------------------------------------------
+// Tipos reutilizables para los validadores
+// --------------------------------------------------------------------------
+const tOid     = { bsonType: "objectId" };
+const tTexto   = { bsonType: "string" };
+const tTextoN  = { bsonType: ["string", "null"] };
+const tNumero  = { bsonType: "number" };
+const tEntero  = { bsonType: "int" };
+const tBool    = { bsonType: "bool" };
+const tFecha   = { bsonType: "date" };
+const tFechaN  = { bsonType: ["date", "null"] };
+
+// Aeropuerto resumido que se embebe dentro de rutas y vuelos
+const tAeropuertoEmb = {
+  bsonType: "object",
+  required: ["aeropuertoId", "codigoIATA", "nombre", "localidad"],
+  properties: { aeropuertoId: tOid, codigoIATA: tTexto, nombre: tTexto, localidad: tTexto }
+};
+
+// --------------------------------------------------------------------------
+// 1. catalogos
+// --------------------------------------------------------------------------
+db.createCollection("catalogos", {
+  validator: { $jsonSchema: {
+    bsonType: "object",
+    required: ["_id", "tipo", "codigo", "descripcion"],
+    properties: {
+      _id: tOid, tipo: tTexto, codigo: tTexto, descripcion: tTexto,
+      ocupaInventario: tBool, estadoVisual: tTexto, activo: tBool, activa: tBool,
+      longitudNumero: tNumero, longitudCodigoSeguridad: tNumero,
+      prefijosReferencia: tTexto, rutaLogo: tTexto
+    }
+  } }
+});
+
+// --------------------------------------------------------------------------
+// 2. aeropuertos
+// --------------------------------------------------------------------------
+db.createCollection("aeropuertos", {
+  validator: { $jsonSchema: {
+    bsonType: "object",
+    required: ["_id", "idSql", "codigoIATA", "nombre", "localidad", "activo"],
+    properties: {
+      _id: tOid, idSql: tNumero, codigoIATA: tTexto, nombre: tTexto,
+      localidad: tTexto, activo: tBool
+    }
+  } }
+});
+
+// --------------------------------------------------------------------------
+// 3. rutas (origen, destino y frecuencias embebidos)
+// --------------------------------------------------------------------------
+db.createCollection("rutas", {
+  validator: { $jsonSchema: {
+    bsonType: "object",
+    required: ["_id", "idSql", "origen", "destino", "tarifaReferencial", "activa", "frecuencias"],
+    properties: {
+      _id: tOid, idSql: tNumero,
+      origen: tAeropuertoEmb, destino: tAeropuertoEmb,
+      tarifaReferencial: tNumero, activa: tBool,
+      frecuencias: {
+        bsonType: "array",
+        items: {
+          bsonType: "object",
+          required: ["idSql", "diaSemana", "horaSalida", "horaLlegada", "activa"],
+          properties: {
+            idSql: tNumero,
+            diaSemana: { bsonType: "number", minimum: 1, maximum: 7, description: "1 = lunes ... 7 = domingo" },
+            horaSalida: tTexto, horaLlegada: tTexto, activa: tBool
+          }
+        }
+      }
+    }
+  } }
+});
+
+// --------------------------------------------------------------------------
+// 4. aeronaves (modelo y asientos embebidos)
+// --------------------------------------------------------------------------
+db.createCollection("aeronaves", {
+  validator: { $jsonSchema: {
+    bsonType: "object",
+    required: ["_id", "idSql", "matricula", "estado", "modelo", "asientos"],
+    properties: {
+      _id: tOid, idSql: tNumero, matricula: tTexto, estado: tTexto,
+      modelo: {
+        bsonType: "object",
+        required: ["idSql", "fabricante", "nombre", "capacidadAsientos"],
+        properties: { idSql: tNumero, fabricante: tTexto, nombre: tTexto, capacidadAsientos: tNumero }
+      },
+      asientos: {
+        bsonType: "array",
+        items: {
+          bsonType: "object",
+          required: ["numeroAsiento", "codigo", "fila", "lado", "ubicacion"],
+          properties: {
+            numeroAsiento: tNumero, codigo: tTexto, fila: tNumero, lado: tTexto, ubicacion: tTexto
+          }
+        }
+      }
+    }
+  } }
+});
+
+// --------------------------------------------------------------------------
+// 5. vuelos (ruta, aeropuertos, frecuencia y aeronave embebidos)
+// --------------------------------------------------------------------------
+db.createCollection("vuelos", {
+  validator: { $jsonSchema: {
+    bsonType: "object",
+    required: ["_id", "idSql", "fechaOperacion", "estado", "ruta", "frecuencia", "aeronave"],
+    properties: {
+      _id: tOid, idSql: tNumero, fechaOperacion: tFecha, estado: tTexto,
+      ruta: {
+        bsonType: "object",
+        required: ["rutaId", "tarifaReferencial", "origen", "destino"],
+        properties: { rutaId: tOid, tarifaReferencial: tNumero, origen: tAeropuertoEmb, destino: tAeropuertoEmb }
+      },
+      frecuencia: {
+        bsonType: "object",
+        required: ["idSql", "diaSemana", "horaSalida", "horaLlegada"],
+        properties: { idSql: tNumero, diaSemana: tNumero, horaSalida: tTexto, horaLlegada: tTexto }
+      },
+      aeronave: {
+        bsonType: ["object", "null"],
+        description: "Puede ser null si el vuelo aun no tiene aeronave asignada.",
+        required: ["aeronaveId", "matricula", "modelo", "fabricante", "capacidadAsientos"],
+        properties: {
+          aeronaveId: tOid, matricula: tTexto, modelo: tTexto, fabricante: tTexto, capacidadAsientos: tNumero
+        }
+      }
+    }
+  } }
+});
+
+// --------------------------------------------------------------------------
+// 6. pasajeros
+// --------------------------------------------------------------------------
+db.createCollection("pasajeros", {
+  validator: { $jsonSchema: {
+    bsonType: "object",
+    required: ["_id", "idSql", "tipoDocumento", "numeroDocumento", "nombres", "apellidos", "fechaRegistro"],
+    properties: {
+      _id: tOid, idSql: tNumero,
+      tipoDocumento: {
+        bsonType: "object",
+        required: ["codigo", "descripcion"],
+        properties: { codigo: tTexto, descripcion: tTexto }
+      },
+      numeroDocumento: tTexto, nombres: tTexto, apellidos: tTexto,
+      fechaNacimiento: tFechaN, correo: tTextoN, telefono: tTextoN, fechaRegistro: tFecha
+    }
+  } }
+});
+
+// --------------------------------------------------------------------------
+// 7. itinerarios (tramos embebidos; vueloId es referencia a vuelos)
+// --------------------------------------------------------------------------
+db.createCollection("itinerarios", {
+  validator: { $jsonSchema: {
+    bsonType: "object",
+    required: ["_id", "idSql", "referencia", "nombre", "estado", "tramos"],
+    properties: {
+      _id: tOid, idSql: tNumero, referencia: tTexto, nombre: tTexto, estado: tTexto,
+      tramos: {
+        bsonType: "array",
+        items: {
+          bsonType: "object",
+          required: ["idSql", "orden", "vueloId"],
+          properties: { idSql: tNumero, orden: tNumero, vueloId: tOid }
+        }
+      }
+    }
+  } }
+});
+
+// --------------------------------------------------------------------------
+// 8. reservas
+// --------------------------------------------------------------------------
+db.createCollection("reservas", {
+  validator: { $jsonSchema: {
+    bsonType: "object",
+    required: ["_id", "idSql", "usuarioId", "fechaCreacion", "estado"],
+    properties: {
+      _id: tOid, idSql: tNumero, codigoReserva: tTextoN,
+      usuarioId: { bsonType: "string", description: "Id del usuario en AspNetUsers (SQL Server)." },
+      fechaCreacion: tFecha, fechaExpiracion: tFechaN, estado: tTexto
+    }
+  } }
+});
+
+// --------------------------------------------------------------------------
+// 9. asignaciones (reserva + pasajero + vuelo; check-in embebido)
+// --------------------------------------------------------------------------
+db.createCollection("asignaciones", {
+  validator: { $jsonSchema: {
+    bsonType: "object",
+    required: ["_id", "idSql", "reservaId", "pasajeroId", "vueloId", "numeroAsiento", "importeTramo", "estado", "fechaAsignacion", "checkIn"],
+    properties: {
+      _id: tOid, idSql: tNumero,
+      reservaId: tOid, pasajeroId: tOid, vueloId: tOid,
+      numeroAsiento: tNumero, importeTramo: tNumero, estado: tTexto, fechaAsignacion: tFecha,
+      checkIn: {
+        bsonType: ["object", "null"],
+        required: ["idSql", "fechaRegistro", "estado"],
+        properties: { idSql: tNumero, fechaRegistro: tFecha, estado: tTexto }
+      }
+    }
+  } }
+});
+
+// --------------------------------------------------------------------------
+// 10. compras (pagos y comprobantes embebidos)
+// --------------------------------------------------------------------------
+db.createCollection("compras", {
+  validator: { $jsonSchema: {
+    bsonType: "object",
+    required: ["_id", "idSql", "reservaId", "fechaCompra", "importe", "moneda", "estado", "claveIdempotencia", "pagos", "comprobantes"],
+    properties: {
+      _id: tOid, idSql: tNumero, reservaId: tOid, fechaCompra: tFecha,
+      importe: tNumero, moneda: tTexto, estado: tTexto, claveIdempotencia: tTexto,
+      pagos: {
+        bsonType: "array",
+        items: {
+          bsonType: "object",
+          required: ["idSql", "fechaPago", "importe", "estado", "metodoPago", "marcaTarjeta", "ultimosCuatroDigitos", "codigoOperacion", "esSimulado"],
+          properties: {
+            idSql: tNumero, fechaPago: tFecha, importe: tNumero, estado: tTexto,
+            metodoPago: tTexto, marcaTarjeta: tTexto, ultimosCuatroDigitos: tTexto,
+            nombreTitular: tTextoN, codigoOperacion: tTexto, esSimulado: tBool, mensajeResultado: tTextoN
+          }
+        }
+      },
+      comprobantes: {
+        bsonType: "array",
+        items: {
+          bsonType: "object",
+          required: ["idSql", "tipo", "numero", "fechaEmision", "estado"],
+          properties: { idSql: tNumero, tipo: tTexto, numero: tTexto, fechaEmision: tFecha, estado: tTexto }
+        }
+      }
+    }
+  } }
+});
+
+// --------------------------------------------------------------------------
+// 11. datosEmisor
+// --------------------------------------------------------------------------
+db.createCollection("datosEmisor", {
+  validator: { $jsonSchema: {
+    bsonType: "object",
+    required: ["_id", "idSql", "nombreComercial", "identificacion", "direccion", "leyendaComprobante"],
+    properties: {
+      _id: tOid, idSql: tNumero, nombreComercial: tTexto, identificacion: tTexto,
+      direccion: tTexto, telefono: tTextoN, correo: tTextoN, leyendaComprobante: tTexto
+    }
+  } }
+});
+
+// ==========================================================================
+//  INDICES
+// ==========================================================================
+db.catalogos.createIndex({ tipo: 1, codigo: 1 }, { unique: true });
+db.aeropuertos.createIndex({ idSql: 1 }, { unique: true });
+db.aeropuertos.createIndex({ codigoIATA: 1 }, { unique: true });
+db.rutas.createIndex({ idSql: 1 }, { unique: true });
+db.aeronaves.createIndex({ idSql: 1 }, { unique: true });
+db.aeronaves.createIndex({ matricula: 1 }, { unique: true });
+db.vuelos.createIndex({ idSql: 1 }, { unique: true });
+db.vuelos.createIndex({ fechaOperacion: 1 });
+db.pasajeros.createIndex({ idSql: 1 }, { unique: true });
+db.pasajeros.createIndex({ "tipoDocumento.codigo": 1, numeroDocumento: 1 }, { unique: true });
+db.itinerarios.createIndex({ idSql: 1 }, { unique: true });
+db.itinerarios.createIndex({ referencia: 1 }, { unique: true });
+db.reservas.createIndex({ idSql: 1 }, { unique: true });
+db.reservas.createIndex({ usuarioId: 1 });
+db.asignaciones.createIndex({ idSql: 1 }, { unique: true });
+db.asignaciones.createIndex({ vueloId: 1 });
+db.asignaciones.createIndex({ pasajeroId: 1 });
+db.asignaciones.createIndex({ reservaId: 1 });
+db.compras.createIndex({ idSql: 1 }, { unique: true });
+db.compras.createIndex({ reservaId: 1 });
+db.datosEmisor.createIndex({ idSql: 1 }, { unique: true });
+
+print("Base AerolineaVIP_MongoBD creada: " + db.getCollectionNames().length + " colecciones.");
+print(db.getCollectionNames().join(", "));
+
+
+// ==========================================================================
+//  SCRIPT 2 - DATOS DE AerolineaVIP_MongoBD (insertMany)
+//
+//  QUE HACE: inserta TODA la data real de la base SQL Server AerolineaVIP
+//  en las 11 colecciones creadas por el Script 1. Vacia las colecciones
+//  antes de insertar, asi se puede ejecutar varias veces.
+//
+//  COMO EJECUTARLO (primero el Script 1, luego este):
+//    mongosh --file 01_Estructura_AerolineaVIP_Mongo.js
+//    mongosh --file 02_Datos_AerolineaVIP_Mongo.js
+//
+//  NOTAS
+//  - oid(col, n) arma un ObjectId fijo: "6a00" + codigo de coleccion + n en
+//    hexadecimal. Asi cada relacion apunta siempre al mismo documento.
+//    Codigos: 01 catalogos, 02 aeropuertos, 03 rutas, 04 aeronaves, 05 vuelos,
+//    06 pasajeros, 07 itinerarios, 08 reservas, 09 asignaciones, 0a compras,
+//    0b datosEmisor. n = Id original de SQL Server (idSql).
+//  - Las fechas se guardan como ISODate con el mismo valor que en SQL Server.
+//  - Los datos se generaron desde SQL Server (.\SQL2019, BD AerolineaVIP) el 16-nov-2026.
+// ==========================================================================
+
+use("AerolineaVIP_MongoBD");
+
+const oid = (col, n) => ObjectId("6a00" + col + n.toString(16).padStart(18, "0"));
+
+// Vacia las colecciones (los indices y validadores se conservan)
+db.getCollectionNames().forEach(c => db.getCollection(c).deleteMany({}));
+
+print("Insertando datos en AerolineaVIP_MongoBD...");
+// ----------------------------------------------------------------------
+// 1. catalogos (14 tablas de catalogo en una sola coleccion)
+// ----------------------------------------------------------------------
+db.catalogos.insertMany([
+  { _id: oid("01", 1), tipo: "EstadoAeronave", codigo: "DISPONIBLE", descripcion: "Habilitada para asignaciones" },
+  { _id: oid("01", 2), tipo: "EstadoAeronave", codigo: "NO_DISPONIBLE", descripcion: "No elegible para nuevas asignaciones" },
+  { _id: oid("01", 3), tipo: "EstadoVuelo", codigo: "CANCELADO", descripcion: "Vuelo cancelado" },
+  { _id: oid("01", 4), tipo: "EstadoVuelo", codigo: "COMPLETADO", descripcion: "Vuelo realizado" },
+  { _id: oid("01", 5), tipo: "EstadoVuelo", codigo: "CONFIRMADO", descripcion: "Vuelo confirmado operativamente" },
+  { _id: oid("01", 6), tipo: "EstadoVuelo", codigo: "PROGRAMADO", descripcion: "Vuelo programado" },
+  { _id: oid("01", 7), tipo: "EstadoItinerario", codigo: "ACTIVO", descripcion: "Disponible para comercialización" },
+  { _id: oid("01", 8), tipo: "EstadoItinerario", codigo: "INACTIVO", descripcion: "No disponible para comercialización" },
+  { _id: oid("01", 9), tipo: "EstadoReserva", codigo: "CANCELADA", descripcion: "Reserva cancelada" },
+  { _id: oid("01", 10), tipo: "EstadoReserva", codigo: "CONFIRMADA", descripcion: "Reserva confirmada" },
+  { _id: oid("01", 11), tipo: "EstadoReserva", codigo: "EXPIRADA", descripcion: "Reserva expirada por tiempo de retención" },
+  { _id: oid("01", 12), tipo: "EstadoReserva", codigo: "PENDIENTE", descripcion: "Reserva registrada, pendiente de compra" },
+  { _id: oid("01", 13), tipo: "EstadoCompra", codigo: "ANULADA", descripcion: "Compra anulada" },
+  { _id: oid("01", 14), tipo: "EstadoCompra", codigo: "PAGADA", descripcion: "Compra con pago simulado aprobado" },
+  { _id: oid("01", 15), tipo: "EstadoCompra", codigo: "PENDIENTE", descripcion: "Compra registrada, pendiente de pago" },
+  { _id: oid("01", 16), tipo: "EstadoPago", codigo: "APROBADO", descripcion: "Pago simulado aprobado" },
+  { _id: oid("01", 17), tipo: "EstadoPago", codigo: "PENDIENTE", descripcion: "Pago simulado pendiente de resultado" },
+  { _id: oid("01", 18), tipo: "EstadoPago", codigo: "RECHAZADO", descripcion: "Pago simulado rechazado" },
+  { _id: oid("01", 19), tipo: "EstadoPago", codigo: "REVERSADO", descripcion: "Pago simulado reversado" },
+  { _id: oid("01", 20), tipo: "EstadoCheckIn", codigo: "ANULADO", descripcion: "Check-in anulado" },
+  { _id: oid("01", 21), tipo: "EstadoCheckIn", codigo: "COMPLETADO", descripcion: "Check-in completado" },
+  { _id: oid("01", 22), tipo: "EstadoComprobante", codigo: "ANULADO", descripcion: "Comprobante anulado" },
+  { _id: oid("01", 23), tipo: "EstadoComprobante", codigo: "EMITIDO", descripcion: "Comprobante emitido" },
+  { _id: oid("01", 24), tipo: "EstadoAsignacion", codigo: "CANCELADA", descripcion: "Asiento cancelado (vuelve a estar disponible)", ocupaInventario: false, estadoVisual: "DISPONIBLE" },
+  { _id: oid("01", 25), tipo: "EstadoAsignacion", codigo: "CONFIRMADA", descripcion: "Asiento ocupado, compra pagada (rojo)", ocupaInventario: true, estadoVisual: "OCUPADO" },
+  { _id: oid("01", 26), tipo: "EstadoAsignacion", codigo: "LIBERADA", descripcion: "Asiento liberado por expiración", ocupaInventario: false, estadoVisual: "DISPONIBLE" },
+  { _id: oid("01", 27), tipo: "EstadoAsignacion", codigo: "PENDIENTE", descripcion: "Asiento reservado, pendiente de pago (morado)", ocupaInventario: true, estadoVisual: "RESERVADO" },
+  { _id: oid("01", 28), tipo: "TipoDocumentoIdentidad", codigo: "CEDULA", descripcion: "Cédula de identidad" },
+  { _id: oid("01", 29), tipo: "TipoDocumentoIdentidad", codigo: "PASAPORTE", descripcion: "Pasaporte" },
+  { _id: oid("01", 30), tipo: "TipoComprobante", codigo: "CONFIRMACION", descripcion: "Confirmación de la operación" },
+  { _id: oid("01", 31), tipo: "TipoComprobante", codigo: "FACTURA", descripcion: "Comprobante de venta académico (ejemplo, sin validez tributaria)" },
+  { _id: oid("01", 32), tipo: "TipoComprobante", codigo: "NOTA_CREDITO", descripcion: "Nota de crédito académica (ejemplo, sin validez tributaria)" },
+  { _id: oid("01", 33), tipo: "Moneda", codigo: "USD", descripcion: "Dólar estadounidense" },
+  { _id: oid("01", 34), tipo: "MetodoPago", codigo: "TARJETA_CREDITO", descripcion: "Tarjeta de crédito (simulación académica)", activo: true },
+  { _id: oid("01", 35), tipo: "MetodoPago", codigo: "TARJETA_DEBITO", descripcion: "Tarjeta de débito (simulación académica)", activo: true },
+  { _id: oid("01", 36), tipo: "MarcaTarjeta", codigo: "AMEX", descripcion: "American Express", longitudNumero: 15, longitudCodigoSeguridad: 4, prefijosReferencia: "34, 37", rutaLogo: "~/Content/img/tarjetas/amex.svg", activa: true },
+  { _id: oid("01", 37), tipo: "MarcaTarjeta", codigo: "DINERS", descripcion: "Diners Club", longitudNumero: 14, longitudCodigoSeguridad: 3, prefijosReferencia: "36, 38, 300-305", rutaLogo: "~/Content/img/tarjetas/diners.svg", activa: true },
+  { _id: oid("01", 38), tipo: "MarcaTarjeta", codigo: "MASTERCARD", descripcion: "Mastercard", longitudNumero: 16, longitudCodigoSeguridad: 3, prefijosReferencia: "51-55, 2221-2720", rutaLogo: "~/Content/img/tarjetas/mastercard.svg", activa: true },
+  { _id: oid("01", 39), tipo: "MarcaTarjeta", codigo: "VISA", descripcion: "Visa", longitudNumero: 16, longitudCodigoSeguridad: 3, prefijosReferencia: "4", rutaLogo: "~/Content/img/tarjetas/visa.svg", activa: true }
+]);
+print('  catalogos: ' + db.catalogos.countDocuments() + ' documentos');
+
+// 2. aeropuertos
+db.aeropuertos.insertMany([
+  { _id: oid("02", 1), idSql: 1, codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito", activo: true },
+  { _id: oid("02", 2), idSql: 2, codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil", activo: true },
+  { _id: oid("02", 3), idSql: 3, codigoIATA: "MEC", nombre: "Aeropuerto Internacional Eloy Alfaro", localidad: "Manta", activo: true },
+  { _id: oid("02", 4), idSql: 4, codigoIATA: "GPS", nombre: "Aeropuerto Ecológico Seymour (supuesto DP-01)", localidad: "Galápagos", activo: true }
+]);
+print('  aeropuertos: ' + db.aeropuertos.countDocuments() + ' documentos');
+
+// 3. rutas (origen, destino y frecuencias embebidos)
+db.rutas.insertMany([
+  { _id: oid("03", 1), idSql: 1, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" }, tarifaReferencial: 450.00, activa: true, frecuencias: [{ idSql: 1, diaSemana: 2, horaSalida: "09:00:00", horaLlegada: "10:00:00", activa: true }, { idSql: 3, diaSemana: 2, horaSalida: "19:00:00", horaLlegada: "20:00:00", activa: true }, { idSql: 4, diaSemana: 4, horaSalida: "09:00:00", horaLlegada: "10:00:00", activa: true }, { idSql: 6, diaSemana: 4, horaSalida: "19:00:00", horaLlegada: "20:00:00", activa: true }, { idSql: 7, diaSemana: 6, horaSalida: "09:00:00", horaLlegada: "10:00:00", activa: true }, { idSql: 9, diaSemana: 6, horaSalida: "19:00:00", horaLlegada: "20:00:00", activa: true }, { idSql: 19, diaSemana: 7, horaSalida: "09:00:00", horaLlegada: "10:00:00", activa: true }] },
+  { _id: oid("03", 2), idSql: 2, origen: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" }, destino: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, tarifaReferencial: 450.00, activa: true, frecuencias: [{ idSql: 2, diaSemana: 2, horaSalida: "14:00:00", horaLlegada: "15:00:00", activa: true }, { idSql: 5, diaSemana: 4, horaSalida: "14:00:00", horaLlegada: "15:00:00", activa: true }, { idSql: 8, diaSemana: 6, horaSalida: "14:00:00", horaLlegada: "15:00:00", activa: true }, { idSql: 22, diaSemana: 7, horaSalida: "18:00:00", horaLlegada: "19:00:00", activa: true }] },
+  { _id: oid("03", 3), idSql: 3, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 3), codigoIATA: "MEC", nombre: "Aeropuerto Internacional Eloy Alfaro", localidad: "Manta" }, tarifaReferencial: 450.00, activa: true, frecuencias: [{ idSql: 10, diaSemana: 1, horaSalida: "09:00:00", horaLlegada: "10:00:00", activa: true }, { idSql: 12, diaSemana: 1, horaSalida: "19:00:00", horaLlegada: "20:00:00", activa: true }, { idSql: 13, diaSemana: 3, horaSalida: "09:00:00", horaLlegada: "10:00:00", activa: true }, { idSql: 15, diaSemana: 3, horaSalida: "19:00:00", horaLlegada: "20:00:00", activa: true }, { idSql: 16, diaSemana: 5, horaSalida: "09:00:00", horaLlegada: "10:00:00", activa: true }, { idSql: 18, diaSemana: 5, horaSalida: "19:00:00", horaLlegada: "20:00:00", activa: true }] },
+  { _id: oid("03", 4), idSql: 4, origen: { aeropuertoId: oid("02", 3), codigoIATA: "MEC", nombre: "Aeropuerto Internacional Eloy Alfaro", localidad: "Manta" }, destino: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, tarifaReferencial: 450.00, activa: true, frecuencias: [{ idSql: 11, diaSemana: 1, horaSalida: "14:00:00", horaLlegada: "15:00:00", activa: true }, { idSql: 14, diaSemana: 3, horaSalida: "14:00:00", horaLlegada: "15:00:00", activa: true }, { idSql: 17, diaSemana: 5, horaSalida: "14:00:00", horaLlegada: "15:00:00", activa: true }] },
+  { _id: oid("03", 5), idSql: 5, origen: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" }, destino: { aeropuertoId: oid("02", 4), codigoIATA: "GPS", nombre: "Aeropuerto Ecológico Seymour (supuesto DP-01)", localidad: "Galápagos" }, tarifaReferencial: 650.00, activa: true, frecuencias: [{ idSql: 20, diaSemana: 7, horaSalida: "11:00:00", horaLlegada: "13:00:00", activa: true }] },
+  { _id: oid("03", 6), idSql: 6, origen: { aeropuertoId: oid("02", 4), codigoIATA: "GPS", nombre: "Aeropuerto Ecológico Seymour (supuesto DP-01)", localidad: "Galápagos" }, destino: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" }, tarifaReferencial: 650.00, activa: true, frecuencias: [{ idSql: 21, diaSemana: 7, horaSalida: "15:00:00", horaLlegada: "17:00:00", activa: true }] }
+]);
+print('  rutas: ' + db.rutas.countDocuments() + ' documentos');
+
+// 4. aeronaves (modelo y asientos embebidos)
+db.aeronaves.insertMany([
+  { _id: oid("04", 1), idSql: 1, matricula: "AV-01", estado: "DISPONIBLE", modelo: { idSql: 1, fabricante: "Embraer", nombre: "Phenom 300E", capacidadAsientos: 7 }, asientos: [{ numeroAsiento: 1, codigo: "1D", fila: 1, lado: "D", ubicacion: "Fila 1, lado derecho, ventanilla (junto a la cabina de mando)" }, { numeroAsiento: 2, codigo: "2D", fila: 2, lado: "D", ubicacion: "Fila 2, lado derecho, ventanilla" }, { numeroAsiento: 3, codigo: "2I", fila: 2, lado: "I", ubicacion: "Fila 2, lado izquierdo, ventanilla (después de la puerta)" }, { numeroAsiento: 4, codigo: "3D", fila: 3, lado: "D", ubicacion: "Fila 3, lado derecho, ventanilla" }, { numeroAsiento: 5, codigo: "3I", fila: 3, lado: "I", ubicacion: "Fila 3, lado izquierdo, ventanilla" }, { numeroAsiento: 6, codigo: "4D", fila: 4, lado: "D", ubicacion: "Fila 4, lado derecho, ventanilla (junto al baño)" }, { numeroAsiento: 7, codigo: "4I", fila: 4, lado: "I", ubicacion: "Fila 4, lado izquierdo, ventanilla" }] },
+  { _id: oid("04", 2), idSql: 2, matricula: "AV-02", estado: "DISPONIBLE", modelo: { idSql: 1, fabricante: "Embraer", nombre: "Phenom 300E", capacidadAsientos: 7 }, asientos: [{ numeroAsiento: 1, codigo: "1D", fila: 1, lado: "D", ubicacion: "Fila 1, lado derecho, ventanilla (junto a la cabina de mando)" }, { numeroAsiento: 2, codigo: "2D", fila: 2, lado: "D", ubicacion: "Fila 2, lado derecho, ventanilla" }, { numeroAsiento: 3, codigo: "2I", fila: 2, lado: "I", ubicacion: "Fila 2, lado izquierdo, ventanilla (después de la puerta)" }, { numeroAsiento: 4, codigo: "3D", fila: 3, lado: "D", ubicacion: "Fila 3, lado derecho, ventanilla" }, { numeroAsiento: 5, codigo: "3I", fila: 3, lado: "I", ubicacion: "Fila 3, lado izquierdo, ventanilla" }, { numeroAsiento: 6, codigo: "4D", fila: 4, lado: "D", ubicacion: "Fila 4, lado derecho, ventanilla (junto al baño)" }, { numeroAsiento: 7, codigo: "4I", fila: 4, lado: "I", ubicacion: "Fila 4, lado izquierdo, ventanilla" }] },
+  { _id: oid("04", 3), idSql: 3, matricula: "AV-03", estado: "DISPONIBLE", modelo: { idSql: 1, fabricante: "Embraer", nombre: "Phenom 300E", capacidadAsientos: 7 }, asientos: [{ numeroAsiento: 1, codigo: "1D", fila: 1, lado: "D", ubicacion: "Fila 1, lado derecho, ventanilla (junto a la cabina de mando)" }, { numeroAsiento: 2, codigo: "2D", fila: 2, lado: "D", ubicacion: "Fila 2, lado derecho, ventanilla" }, { numeroAsiento: 3, codigo: "2I", fila: 2, lado: "I", ubicacion: "Fila 2, lado izquierdo, ventanilla (después de la puerta)" }, { numeroAsiento: 4, codigo: "3D", fila: 3, lado: "D", ubicacion: "Fila 3, lado derecho, ventanilla" }, { numeroAsiento: 5, codigo: "3I", fila: 3, lado: "I", ubicacion: "Fila 3, lado izquierdo, ventanilla" }, { numeroAsiento: 6, codigo: "4D", fila: 4, lado: "D", ubicacion: "Fila 4, lado derecho, ventanilla (junto al baño)" }, { numeroAsiento: 7, codigo: "4I", fila: 4, lado: "I", ubicacion: "Fila 4, lado izquierdo, ventanilla" }] }
+]);
+print('  aeronaves: ' + db.aeronaves.countDocuments() + ' documentos');
+
+// 5. vuelos (ruta, aeropuertos, frecuencia y aeronave embebidos)
+db.vuelos.insertMany([
+  { _id: oid("05", 1), idSql: 1, fechaOperacion: ISODate("2026-10-13T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 1), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" } }, frecuencia: { idSql: 1, diaSemana: 2, horaSalida: "09:00:00", horaLlegada: "10:00:00" }, aeronave: { aeronaveId: oid("04", 2), matricula: "AV-02", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 2), idSql: 2, fechaOperacion: ISODate("2026-10-13T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 2), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" }, destino: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" } }, frecuencia: { idSql: 2, diaSemana: 2, horaSalida: "14:00:00", horaLlegada: "15:00:00" }, aeronave: { aeronaveId: oid("04", 2), matricula: "AV-02", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 3), idSql: 3, fechaOperacion: ISODate("2026-10-13T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 1), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" } }, frecuencia: { idSql: 3, diaSemana: 2, horaSalida: "19:00:00", horaLlegada: "20:00:00" }, aeronave: { aeronaveId: oid("04", 2), matricula: "AV-02", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 4), idSql: 4, fechaOperacion: ISODate("2026-10-15T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 1), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" } }, frecuencia: { idSql: 4, diaSemana: 4, horaSalida: "09:00:00", horaLlegada: "10:00:00" }, aeronave: { aeronaveId: oid("04", 2), matricula: "AV-02", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 5), idSql: 5, fechaOperacion: ISODate("2026-10-15T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 2), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" }, destino: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" } }, frecuencia: { idSql: 5, diaSemana: 4, horaSalida: "14:00:00", horaLlegada: "15:00:00" }, aeronave: { aeronaveId: oid("04", 2), matricula: "AV-02", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 6), idSql: 6, fechaOperacion: ISODate("2026-10-15T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 1), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" } }, frecuencia: { idSql: 6, diaSemana: 4, horaSalida: "19:00:00", horaLlegada: "20:00:00" }, aeronave: { aeronaveId: oid("04", 2), matricula: "AV-02", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 7), idSql: 7, fechaOperacion: ISODate("2026-10-17T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 1), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" } }, frecuencia: { idSql: 7, diaSemana: 6, horaSalida: "09:00:00", horaLlegada: "10:00:00" }, aeronave: { aeronaveId: oid("04", 2), matricula: "AV-02", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 8), idSql: 8, fechaOperacion: ISODate("2026-10-17T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 2), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" }, destino: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" } }, frecuencia: { idSql: 8, diaSemana: 6, horaSalida: "14:00:00", horaLlegada: "15:00:00" }, aeronave: { aeronaveId: oid("04", 2), matricula: "AV-02", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 9), idSql: 9, fechaOperacion: ISODate("2026-10-17T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 1), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" } }, frecuencia: { idSql: 9, diaSemana: 6, horaSalida: "19:00:00", horaLlegada: "20:00:00" }, aeronave: { aeronaveId: oid("04", 2), matricula: "AV-02", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 10), idSql: 10, fechaOperacion: ISODate("2026-10-12T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 3), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 3), codigoIATA: "MEC", nombre: "Aeropuerto Internacional Eloy Alfaro", localidad: "Manta" } }, frecuencia: { idSql: 10, diaSemana: 1, horaSalida: "09:00:00", horaLlegada: "10:00:00" }, aeronave: { aeronaveId: oid("04", 1), matricula: "AV-01", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 11), idSql: 11, fechaOperacion: ISODate("2026-10-12T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 4), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 3), codigoIATA: "MEC", nombre: "Aeropuerto Internacional Eloy Alfaro", localidad: "Manta" }, destino: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" } }, frecuencia: { idSql: 11, diaSemana: 1, horaSalida: "14:00:00", horaLlegada: "15:00:00" }, aeronave: { aeronaveId: oid("04", 1), matricula: "AV-01", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 12), idSql: 12, fechaOperacion: ISODate("2026-10-12T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 3), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 3), codigoIATA: "MEC", nombre: "Aeropuerto Internacional Eloy Alfaro", localidad: "Manta" } }, frecuencia: { idSql: 12, diaSemana: 1, horaSalida: "19:00:00", horaLlegada: "20:00:00" }, aeronave: { aeronaveId: oid("04", 1), matricula: "AV-01", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 13), idSql: 13, fechaOperacion: ISODate("2026-10-14T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 3), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 3), codigoIATA: "MEC", nombre: "Aeropuerto Internacional Eloy Alfaro", localidad: "Manta" } }, frecuencia: { idSql: 13, diaSemana: 3, horaSalida: "09:00:00", horaLlegada: "10:00:00" }, aeronave: { aeronaveId: oid("04", 1), matricula: "AV-01", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 14), idSql: 14, fechaOperacion: ISODate("2026-10-14T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 4), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 3), codigoIATA: "MEC", nombre: "Aeropuerto Internacional Eloy Alfaro", localidad: "Manta" }, destino: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" } }, frecuencia: { idSql: 14, diaSemana: 3, horaSalida: "14:00:00", horaLlegada: "15:00:00" }, aeronave: { aeronaveId: oid("04", 1), matricula: "AV-01", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 15), idSql: 15, fechaOperacion: ISODate("2026-10-14T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 3), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 3), codigoIATA: "MEC", nombre: "Aeropuerto Internacional Eloy Alfaro", localidad: "Manta" } }, frecuencia: { idSql: 15, diaSemana: 3, horaSalida: "19:00:00", horaLlegada: "20:00:00" }, aeronave: { aeronaveId: oid("04", 1), matricula: "AV-01", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 16), idSql: 16, fechaOperacion: ISODate("2026-10-16T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 3), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 3), codigoIATA: "MEC", nombre: "Aeropuerto Internacional Eloy Alfaro", localidad: "Manta" } }, frecuencia: { idSql: 16, diaSemana: 5, horaSalida: "09:00:00", horaLlegada: "10:00:00" }, aeronave: { aeronaveId: oid("04", 1), matricula: "AV-01", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 17), idSql: 17, fechaOperacion: ISODate("2026-10-16T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 4), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 3), codigoIATA: "MEC", nombre: "Aeropuerto Internacional Eloy Alfaro", localidad: "Manta" }, destino: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" } }, frecuencia: { idSql: 17, diaSemana: 5, horaSalida: "14:00:00", horaLlegada: "15:00:00" }, aeronave: { aeronaveId: oid("04", 1), matricula: "AV-01", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 18), idSql: 18, fechaOperacion: ISODate("2026-10-16T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 3), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 3), codigoIATA: "MEC", nombre: "Aeropuerto Internacional Eloy Alfaro", localidad: "Manta" } }, frecuencia: { idSql: 18, diaSemana: 5, horaSalida: "19:00:00", horaLlegada: "20:00:00" }, aeronave: { aeronaveId: oid("04", 1), matricula: "AV-01", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 19), idSql: 19, fechaOperacion: ISODate("2026-10-18T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 1), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" } }, frecuencia: { idSql: 19, diaSemana: 7, horaSalida: "09:00:00", horaLlegada: "10:00:00" }, aeronave: { aeronaveId: oid("04", 3), matricula: "AV-03", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 20), idSql: 20, fechaOperacion: ISODate("2026-10-18T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 5), tarifaReferencial: 650.00, origen: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" }, destino: { aeropuertoId: oid("02", 4), codigoIATA: "GPS", nombre: "Aeropuerto Ecológico Seymour (supuesto DP-01)", localidad: "Galápagos" } }, frecuencia: { idSql: 20, diaSemana: 7, horaSalida: "11:00:00", horaLlegada: "13:00:00" }, aeronave: { aeronaveId: oid("04", 3), matricula: "AV-03", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 21), idSql: 21, fechaOperacion: ISODate("2026-10-18T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 6), tarifaReferencial: 650.00, origen: { aeropuertoId: oid("02", 4), codigoIATA: "GPS", nombre: "Aeropuerto Ecológico Seymour (supuesto DP-01)", localidad: "Galápagos" }, destino: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" } }, frecuencia: { idSql: 21, diaSemana: 7, horaSalida: "15:00:00", horaLlegada: "17:00:00" }, aeronave: { aeronaveId: oid("04", 3), matricula: "AV-03", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 22), idSql: 22, fechaOperacion: ISODate("2026-10-18T00:00:00.000Z"), estado: "COMPLETADO", ruta: { rutaId: oid("03", 2), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" }, destino: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" } }, frecuencia: { idSql: 22, diaSemana: 7, horaSalida: "18:00:00", horaLlegada: "19:00:00" }, aeronave: { aeronaveId: oid("04", 3), matricula: "AV-03", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 23), idSql: 23, fechaOperacion: ISODate("2026-11-03T00:00:00.000Z"), estado: "CONFIRMADO", ruta: { rutaId: oid("03", 1), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" } }, frecuencia: { idSql: 1, diaSemana: 2, horaSalida: "09:00:00", horaLlegada: "10:00:00" }, aeronave: { aeronaveId: oid("04", 2), matricula: "AV-02", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 24), idSql: 24, fechaOperacion: ISODate("2026-11-03T00:00:00.000Z"), estado: "CONFIRMADO", ruta: { rutaId: oid("03", 2), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" }, destino: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" } }, frecuencia: { idSql: 2, diaSemana: 2, horaSalida: "14:00:00", horaLlegada: "15:00:00" }, aeronave: { aeronaveId: oid("04", 2), matricula: "AV-02", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 25), idSql: 25, fechaOperacion: ISODate("2026-11-03T00:00:00.000Z"), estado: "CONFIRMADO", ruta: { rutaId: oid("03", 1), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" } }, frecuencia: { idSql: 3, diaSemana: 2, horaSalida: "19:00:00", horaLlegada: "20:00:00" }, aeronave: { aeronaveId: oid("04", 2), matricula: "AV-02", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 26), idSql: 26, fechaOperacion: ISODate("2026-11-05T00:00:00.000Z"), estado: "PROGRAMADO", ruta: { rutaId: oid("03", 1), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" } }, frecuencia: { idSql: 4, diaSemana: 4, horaSalida: "09:00:00", horaLlegada: "10:00:00" }, aeronave: { aeronaveId: oid("04", 2), matricula: "AV-02", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 27), idSql: 27, fechaOperacion: ISODate("2026-11-05T00:00:00.000Z"), estado: "PROGRAMADO", ruta: { rutaId: oid("03", 2), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" }, destino: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" } }, frecuencia: { idSql: 5, diaSemana: 4, horaSalida: "14:00:00", horaLlegada: "15:00:00" }, aeronave: { aeronaveId: oid("04", 2), matricula: "AV-02", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 28), idSql: 28, fechaOperacion: ISODate("2026-11-05T00:00:00.000Z"), estado: "PROGRAMADO", ruta: { rutaId: oid("03", 1), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" } }, frecuencia: { idSql: 6, diaSemana: 4, horaSalida: "19:00:00", horaLlegada: "20:00:00" }, aeronave: { aeronaveId: oid("04", 2), matricula: "AV-02", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 29), idSql: 29, fechaOperacion: ISODate("2026-11-07T00:00:00.000Z"), estado: "PROGRAMADO", ruta: { rutaId: oid("03", 1), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" } }, frecuencia: { idSql: 7, diaSemana: 6, horaSalida: "09:00:00", horaLlegada: "10:00:00" }, aeronave: { aeronaveId: oid("04", 2), matricula: "AV-02", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 30), idSql: 30, fechaOperacion: ISODate("2026-11-07T00:00:00.000Z"), estado: "PROGRAMADO", ruta: { rutaId: oid("03", 2), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" }, destino: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" } }, frecuencia: { idSql: 8, diaSemana: 6, horaSalida: "14:00:00", horaLlegada: "15:00:00" }, aeronave: { aeronaveId: oid("04", 2), matricula: "AV-02", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 31), idSql: 31, fechaOperacion: ISODate("2026-11-07T00:00:00.000Z"), estado: "PROGRAMADO", ruta: { rutaId: oid("03", 1), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" } }, frecuencia: { idSql: 9, diaSemana: 6, horaSalida: "19:00:00", horaLlegada: "20:00:00" }, aeronave: null },
+  { _id: oid("05", 32), idSql: 32, fechaOperacion: ISODate("2026-11-02T00:00:00.000Z"), estado: "CONFIRMADO", ruta: { rutaId: oid("03", 3), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 3), codigoIATA: "MEC", nombre: "Aeropuerto Internacional Eloy Alfaro", localidad: "Manta" } }, frecuencia: { idSql: 10, diaSemana: 1, horaSalida: "09:00:00", horaLlegada: "10:00:00" }, aeronave: { aeronaveId: oid("04", 1), matricula: "AV-01", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 33), idSql: 33, fechaOperacion: ISODate("2026-11-02T00:00:00.000Z"), estado: "CONFIRMADO", ruta: { rutaId: oid("03", 4), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 3), codigoIATA: "MEC", nombre: "Aeropuerto Internacional Eloy Alfaro", localidad: "Manta" }, destino: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" } }, frecuencia: { idSql: 11, diaSemana: 1, horaSalida: "14:00:00", horaLlegada: "15:00:00" }, aeronave: { aeronaveId: oid("04", 1), matricula: "AV-01", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 34), idSql: 34, fechaOperacion: ISODate("2026-11-02T00:00:00.000Z"), estado: "CONFIRMADO", ruta: { rutaId: oid("03", 3), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 3), codigoIATA: "MEC", nombre: "Aeropuerto Internacional Eloy Alfaro", localidad: "Manta" } }, frecuencia: { idSql: 12, diaSemana: 1, horaSalida: "19:00:00", horaLlegada: "20:00:00" }, aeronave: { aeronaveId: oid("04", 1), matricula: "AV-01", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 35), idSql: 35, fechaOperacion: ISODate("2026-11-04T00:00:00.000Z"), estado: "CONFIRMADO", ruta: { rutaId: oid("03", 3), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 3), codigoIATA: "MEC", nombre: "Aeropuerto Internacional Eloy Alfaro", localidad: "Manta" } }, frecuencia: { idSql: 13, diaSemana: 3, horaSalida: "09:00:00", horaLlegada: "10:00:00" }, aeronave: { aeronaveId: oid("04", 1), matricula: "AV-01", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 36), idSql: 36, fechaOperacion: ISODate("2026-11-04T00:00:00.000Z"), estado: "CONFIRMADO", ruta: { rutaId: oid("03", 4), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 3), codigoIATA: "MEC", nombre: "Aeropuerto Internacional Eloy Alfaro", localidad: "Manta" }, destino: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" } }, frecuencia: { idSql: 14, diaSemana: 3, horaSalida: "14:00:00", horaLlegada: "15:00:00" }, aeronave: { aeronaveId: oid("04", 1), matricula: "AV-01", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 37), idSql: 37, fechaOperacion: ISODate("2026-11-04T00:00:00.000Z"), estado: "CONFIRMADO", ruta: { rutaId: oid("03", 3), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 3), codigoIATA: "MEC", nombre: "Aeropuerto Internacional Eloy Alfaro", localidad: "Manta" } }, frecuencia: { idSql: 15, diaSemana: 3, horaSalida: "19:00:00", horaLlegada: "20:00:00" }, aeronave: { aeronaveId: oid("04", 1), matricula: "AV-01", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 38), idSql: 38, fechaOperacion: ISODate("2026-11-06T00:00:00.000Z"), estado: "PROGRAMADO", ruta: { rutaId: oid("03", 3), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 3), codigoIATA: "MEC", nombre: "Aeropuerto Internacional Eloy Alfaro", localidad: "Manta" } }, frecuencia: { idSql: 16, diaSemana: 5, horaSalida: "09:00:00", horaLlegada: "10:00:00" }, aeronave: { aeronaveId: oid("04", 1), matricula: "AV-01", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 39), idSql: 39, fechaOperacion: ISODate("2026-11-06T00:00:00.000Z"), estado: "PROGRAMADO", ruta: { rutaId: oid("03", 4), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 3), codigoIATA: "MEC", nombre: "Aeropuerto Internacional Eloy Alfaro", localidad: "Manta" }, destino: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" } }, frecuencia: { idSql: 17, diaSemana: 5, horaSalida: "14:00:00", horaLlegada: "15:00:00" }, aeronave: { aeronaveId: oid("04", 1), matricula: "AV-01", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 40), idSql: 40, fechaOperacion: ISODate("2026-11-06T00:00:00.000Z"), estado: "CANCELADO", ruta: { rutaId: oid("03", 3), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 3), codigoIATA: "MEC", nombre: "Aeropuerto Internacional Eloy Alfaro", localidad: "Manta" } }, frecuencia: { idSql: 18, diaSemana: 5, horaSalida: "19:00:00", horaLlegada: "20:00:00" }, aeronave: { aeronaveId: oid("04", 1), matricula: "AV-01", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 41), idSql: 41, fechaOperacion: ISODate("2026-11-08T00:00:00.000Z"), estado: "PROGRAMADO", ruta: { rutaId: oid("03", 1), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" }, destino: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" } }, frecuencia: { idSql: 19, diaSemana: 7, horaSalida: "09:00:00", horaLlegada: "10:00:00" }, aeronave: { aeronaveId: oid("04", 3), matricula: "AV-03", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 42), idSql: 42, fechaOperacion: ISODate("2026-11-08T00:00:00.000Z"), estado: "PROGRAMADO", ruta: { rutaId: oid("03", 5), tarifaReferencial: 650.00, origen: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" }, destino: { aeropuertoId: oid("02", 4), codigoIATA: "GPS", nombre: "Aeropuerto Ecológico Seymour (supuesto DP-01)", localidad: "Galápagos" } }, frecuencia: { idSql: 20, diaSemana: 7, horaSalida: "11:00:00", horaLlegada: "13:00:00" }, aeronave: { aeronaveId: oid("04", 3), matricula: "AV-03", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 43), idSql: 43, fechaOperacion: ISODate("2026-11-08T00:00:00.000Z"), estado: "PROGRAMADO", ruta: { rutaId: oid("03", 6), tarifaReferencial: 650.00, origen: { aeropuertoId: oid("02", 4), codigoIATA: "GPS", nombre: "Aeropuerto Ecológico Seymour (supuesto DP-01)", localidad: "Galápagos" }, destino: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" } }, frecuencia: { idSql: 21, diaSemana: 7, horaSalida: "15:00:00", horaLlegada: "17:00:00" }, aeronave: { aeronaveId: oid("04", 3), matricula: "AV-03", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } },
+  { _id: oid("05", 44), idSql: 44, fechaOperacion: ISODate("2026-11-08T00:00:00.000Z"), estado: "PROGRAMADO", ruta: { rutaId: oid("03", 2), tarifaReferencial: 450.00, origen: { aeropuertoId: oid("02", 2), codigoIATA: "GYE", nombre: "Aeropuerto Internacional José Joaquín de Olmedo", localidad: "Guayaquil" }, destino: { aeropuertoId: oid("02", 1), codigoIATA: "UIO", nombre: "Aeropuerto Internacional Mariscal Sucre", localidad: "Quito" } }, frecuencia: { idSql: 22, diaSemana: 7, horaSalida: "18:00:00", horaLlegada: "19:00:00" }, aeronave: { aeronaveId: oid("04", 3), matricula: "AV-03", modelo: "Phenom 300E", fabricante: "Embraer", capacidadAsientos: 7 } }
+]);
+print('  vuelos: ' + db.vuelos.countDocuments() + ' documentos');
+
+// 6. pasajeros
+db.pasajeros.insertMany([
+  { _id: oid("06", 1), idSql: 1, tipoDocumento: { codigo: "CEDULA", descripcion: "Cédula de identidad" }, numeroDocumento: "1710000001", nombres: "Mariana Isabel", apellidos: "Cevallos Ortiz", fechaNacimiento: ISODate("1985-03-14T00:00:00.000Z"), correo: "mariana.cevallos@ejemplo.com", telefono: "0991000001", fechaRegistro: ISODate("2026-09-28T09:10:00.000Z") },
+  { _id: oid("06", 2), idSql: 2, tipoDocumento: { codigo: "CEDULA", descripcion: "Cédula de identidad" }, numeroDocumento: "1710000002", nombres: "Andrés Felipe", apellidos: "Cevallos Ortiz", fechaNacimiento: ISODate("1983-07-22T00:00:00.000Z"), correo: "andres.cevallos@ejemplo.com", telefono: "0991000002", fechaRegistro: ISODate("2026-09-28T09:12:00.000Z") },
+  { _id: oid("06", 3), idSql: 3, tipoDocumento: { codigo: "CEDULA", descripcion: "Cédula de identidad" }, numeroDocumento: "1710000003", nombres: "Sofía Valentina", apellidos: "Cevallos Paredes", fechaNacimiento: ISODate("2010-01-05T00:00:00.000Z"), correo: null, telefono: null, fechaRegistro: ISODate("2026-09-28T09:13:00.000Z") },
+  { _id: oid("06", 4), idSql: 4, tipoDocumento: { codigo: "CEDULA", descripcion: "Cédula de identidad" }, numeroDocumento: "1710000004", nombres: "Martín Alejandro", apellidos: "Cevallos Paredes", fechaNacimiento: ISODate("2012-09-18T00:00:00.000Z"), correo: null, telefono: null, fechaRegistro: ISODate("2026-09-28T09:14:00.000Z") },
+  { _id: oid("06", 5), idSql: 5, tipoDocumento: { codigo: "CEDULA", descripcion: "Cédula de identidad" }, numeroDocumento: "1710000005", nombres: "Rosa Elena", apellidos: "Ortiz Benítez", fechaNacimiento: ISODate("1958-04-11T00:00:00.000Z"), correo: "rosa.ortiz@ejemplo.com", telefono: "0991000005", fechaRegistro: ISODate("2026-09-28T09:15:00.000Z") },
+  { _id: oid("06", 6), idSql: 6, tipoDocumento: { codigo: "PASAPORTE", descripcion: "Pasaporte" }, numeroDocumento: "PA1000006", nombres: "James Robert", apellidos: "Miller", fechaNacimiento: ISODate("1976-02-03T00:00:00.000Z"), correo: "james.miller@ejemplo.com", telefono: "+1 5550100006", fechaRegistro: ISODate("2026-09-28T09:17:00.000Z") },
+  { _id: oid("06", 7), idSql: 7, tipoDocumento: { codigo: "PASAPORTE", descripcion: "Pasaporte" }, numeroDocumento: "PA1000007", nombres: "Laura Anne", apellidos: "Miller", fechaNacimiento: ISODate("1979-06-30T00:00:00.000Z"), correo: "laura.miller@ejemplo.com", telefono: "+1 5550100007", fechaRegistro: ISODate("2026-09-28T09:18:00.000Z") },
+  { _id: oid("06", 8), idSql: 8, tipoDocumento: { codigo: "CEDULA", descripcion: "Cédula de identidad" }, numeroDocumento: "0910000008", nombres: "Carlos Eduardo", apellidos: "Andrade Villacís", fechaNacimiento: ISODate("1970-01-27T00:00:00.000Z"), correo: "carlos.andrade@ejemplo.com", telefono: "0991000008", fechaRegistro: ISODate("2026-10-01T11:00:00.000Z") },
+  { _id: oid("06", 9), idSql: 9, tipoDocumento: { codigo: "CEDULA", descripcion: "Cédula de identidad" }, numeroDocumento: "0910000009", nombres: "Patricia Lucía", apellidos: "Salazar Mora", fechaNacimiento: ISODate("1972-08-15T00:00:00.000Z"), correo: "patricia.salazar@ejemplo.com", telefono: "0991000009", fechaRegistro: ISODate("2026-10-01T11:02:00.000Z") },
+  { _id: oid("06", 10), idSql: 10, tipoDocumento: { codigo: "CEDULA", descripcion: "Cédula de identidad" }, numeroDocumento: "1310000010", nombres: "Diego Sebastián", apellidos: "Zambrano Loor", fechaNacimiento: ISODate("1988-05-09T00:00:00.000Z"), correo: "diego.zambrano@ejemplo.com", telefono: "0991000010", fechaRegistro: ISODate("2026-10-02T16:40:00.000Z") },
+  { _id: oid("06", 11), idSql: 11, tipoDocumento: { codigo: "CEDULA", descripcion: "Cédula de identidad" }, numeroDocumento: "1710000011", nombres: "Gabriela Fernanda", apellidos: "Herrera Castillo", fechaNacimiento: ISODate("1991-02-21T00:00:00.000Z"), correo: "gabriela.herrera@ejemplo.com", telefono: "0991000011", fechaRegistro: ISODate("2026-10-03T08:20:00.000Z") },
+  { _id: oid("06", 12), idSql: 12, tipoDocumento: { codigo: "CEDULA", descripcion: "Cédula de identidad" }, numeroDocumento: "1710000012", nombres: "Javier Antonio", apellidos: "Ruiz Proaño", fechaNacimiento: ISODate("1989-06-12T00:00:00.000Z"), correo: "javier.ruiz@ejemplo.com", telefono: "0991000012", fechaRegistro: ISODate("2026-10-03T08:22:00.000Z") },
+  { _id: oid("06", 13), idSql: 13, tipoDocumento: { codigo: "CEDULA", descripcion: "Cédula de identidad" }, numeroDocumento: "1710000013", nombres: "Valeria Cristina", apellidos: "Ponce Jaramillo", fechaNacimiento: ISODate("1993-09-30T00:00:00.000Z"), correo: "valeria.ponce@ejemplo.com", telefono: "0991000013", fechaRegistro: ISODate("2026-10-03T08:24:00.000Z") },
+  { _id: oid("06", 14), idSql: 14, tipoDocumento: { codigo: "CEDULA", descripcion: "Cédula de identidad" }, numeroDocumento: "1310000014", nombres: "Luis Alberto", apellidos: "Mendoza Vera", fechaNacimiento: ISODate("1965-04-18T00:00:00.000Z"), correo: "luis.mendoza@ejemplo.com", telefono: "0991000014", fechaRegistro: ISODate("2026-10-04T10:05:00.000Z") },
+  { _id: oid("06", 15), idSql: 15, tipoDocumento: { codigo: "CEDULA", descripcion: "Cédula de identidad" }, numeroDocumento: "1710000015", nombres: "Daniela Alejandra", apellidos: "Vásquez Rivas", fechaNacimiento: ISODate("1987-07-26T00:00:00.000Z"), correo: "daniela.vasquez@ejemplo.com", telefono: "0991000015", fechaRegistro: ISODate("2026-10-10T14:30:00.000Z") },
+  { _id: oid("06", 16), idSql: 16, tipoDocumento: { codigo: "CEDULA", descripcion: "Cédula de identidad" }, numeroDocumento: "1710000016", nombres: "Ricardo José", apellidos: "Vásquez Rivas", fechaNacimiento: ISODate("1984-01-03T00:00:00.000Z"), correo: "ricardo.vasquez@ejemplo.com", telefono: "0991000016", fechaRegistro: ISODate("2026-10-10T14:31:00.000Z") },
+  { _id: oid("06", 17), idSql: 17, tipoDocumento: { codigo: "PASAPORTE", descripcion: "Pasaporte" }, numeroDocumento: "PB2000017", nombres: "Elena", apellidos: "García Martín", fechaNacimiento: ISODate("1981-03-11T00:00:00.000Z"), correo: "elena.garcia@ejemplo.com", telefono: "+34 600100017", fechaRegistro: ISODate("2026-10-12T18:45:00.000Z") },
+  { _id: oid("06", 18), idSql: 18, tipoDocumento: { codigo: "CEDULA", descripcion: "Cédula de identidad" }, numeroDocumento: "0910000018", nombres: "Fernando Xavier", apellidos: "Molina Aguirre", fechaNacimiento: ISODate("1968-05-24T00:00:00.000Z"), correo: "fernando.molina@ejemplo.com", telefono: "0991000018", fechaRegistro: ISODate("2026-10-14T07:50:00.000Z") },
+  { _id: oid("06", 19), idSql: 19, tipoDocumento: { codigo: "CEDULA", descripcion: "Cédula de identidad" }, numeroDocumento: "0910000019", nombres: "Ana María", apellidos: "Molina Aguirre", fechaNacimiento: ISODate("1971-08-08T00:00:00.000Z"), correo: "anamaria.molina@ejemplo.com", telefono: "0991000019", fechaRegistro: ISODate("2026-10-14T07:52:00.000Z") },
+  { _id: oid("06", 20), idSql: 20, tipoDocumento: { codigo: "CEDULA", descripcion: "Cédula de identidad" }, numeroDocumento: "0910000020", nombres: "Tomás Ignacio", apellidos: "Molina Torres", fechaNacimiento: ISODate("2003-01-17T00:00:00.000Z"), correo: "tomas.molina@ejemplo.com", telefono: "0991000020", fechaRegistro: ISODate("2026-10-14T07:53:00.000Z") },
+  { _id: oid("06", 21), idSql: 21, tipoDocumento: { codigo: "CEDULA", descripcion: "Cédula de identidad" }, numeroDocumento: "1310000021", nombres: "Paola Estefanía", apellidos: "Intriago Cedeño", fechaNacimiento: ISODate("1995-04-02T00:00:00.000Z"), correo: "paola.intriago@ejemplo.com", telefono: "0991000021", fechaRegistro: ISODate("2026-10-15T08:00:00.000Z") },
+  { _id: oid("06", 22), idSql: 22, tipoDocumento: { codigo: "CEDULA", descripcion: "Cédula de identidad" }, numeroDocumento: "1710000022", nombres: "Sebastián Andrés", apellidos: "Guerrero León", fechaNacimiento: ISODate("1990-09-13T00:00:00.000Z"), correo: "sebastian.guerrero@ejemplo.com", telefono: "0991000022", fechaRegistro: ISODate("2026-10-20T15:00:00.000Z") },
+  { _id: oid("06", 23), idSql: 23, tipoDocumento: { codigo: "CEDULA", descripcion: "Cédula de identidad" }, numeroDocumento: "1710000023", nombres: "Camila Belén", apellidos: "Guerrero León", fechaNacimiento: ISODate("1992-11-27T00:00:00.000Z"), correo: "camila.guerrero@ejemplo.com", telefono: "0991000023", fechaRegistro: ISODate("2026-10-20T15:01:00.000Z") },
+  { _id: oid("06", 24), idSql: 24, tipoDocumento: { codigo: "PASAPORTE", descripcion: "Pasaporte" }, numeroDocumento: "PC3000024", nombres: "Hiroshi", apellidos: "Tanaka", fechaNacimiento: ISODate("1977-06-19T00:00:00.000Z"), correo: "hiroshi.tanaka@ejemplo.com", telefono: "+81 9010000024", fechaRegistro: ISODate("2026-10-19T12:10:00.000Z") }
+]);
+print('  pasajeros: ' + db.pasajeros.countDocuments() + ' documentos');
+
+// 7. itinerarios (tramos embebidos, vueloId es referencia)
+db.itinerarios.insertMany([
+  { _id: oid("07", 1), idSql: 1, referencia: "IT-20261012", nombre: "Quito – Manta – Quito · 12/10/2026", estado: "INACTIVO", tramos: [{ idSql: 1, orden: 1, vueloId: oid("05", 10) }, { idSql: 2, orden: 2, vueloId: oid("05", 11) }] },
+  { _id: oid("07", 2), idSql: 2, referencia: "IT-20261013", nombre: "Quito – Guayaquil – Quito · 13/10/2026", estado: "INACTIVO", tramos: [{ idSql: 3, orden: 1, vueloId: oid("05", 1) }, { idSql: 4, orden: 2, vueloId: oid("05", 2) }] },
+  { _id: oid("07", 3), idSql: 3, referencia: "IT-20261014", nombre: "Quito – Manta – Quito · 14/10/2026", estado: "INACTIVO", tramos: [{ idSql: 5, orden: 1, vueloId: oid("05", 13) }, { idSql: 6, orden: 2, vueloId: oid("05", 14) }] },
+  { _id: oid("07", 4), idSql: 4, referencia: "IT-20261015", nombre: "Quito – Guayaquil – Quito · 15/10/2026", estado: "INACTIVO", tramos: [{ idSql: 7, orden: 1, vueloId: oid("05", 4) }, { idSql: 8, orden: 2, vueloId: oid("05", 5) }] },
+  { _id: oid("07", 5), idSql: 5, referencia: "IT-20261016", nombre: "Quito – Manta – Quito · 16/10/2026", estado: "INACTIVO", tramos: [{ idSql: 9, orden: 1, vueloId: oid("05", 16) }, { idSql: 10, orden: 2, vueloId: oid("05", 17) }] },
+  { _id: oid("07", 6), idSql: 6, referencia: "IT-20261017", nombre: "Quito – Guayaquil – Quito · 17/10/2026", estado: "INACTIVO", tramos: [{ idSql: 11, orden: 1, vueloId: oid("05", 7) }, { idSql: 12, orden: 2, vueloId: oid("05", 8) }] },
+  { _id: oid("07", 7), idSql: 7, referencia: "IT-20261018", nombre: "Quito – Galápagos – Quito (escala en Guayaquil) · 18/10/2026", estado: "INACTIVO", tramos: [{ idSql: 13, orden: 1, vueloId: oid("05", 19) }, { idSql: 14, orden: 2, vueloId: oid("05", 20) }, { idSql: 15, orden: 3, vueloId: oid("05", 21) }, { idSql: 16, orden: 4, vueloId: oid("05", 22) }] },
+  { _id: oid("07", 8), idSql: 8, referencia: "IT-20261102", nombre: "Quito – Manta – Quito · 02/11/2026", estado: "ACTIVO", tramos: [{ idSql: 17, orden: 1, vueloId: oid("05", 32) }, { idSql: 18, orden: 2, vueloId: oid("05", 33) }] },
+  { _id: oid("07", 9), idSql: 9, referencia: "IT-20261103", nombre: "Quito – Guayaquil – Quito · 03/11/2026", estado: "ACTIVO", tramos: [{ idSql: 19, orden: 1, vueloId: oid("05", 23) }, { idSql: 20, orden: 2, vueloId: oid("05", 24) }] },
+  { _id: oid("07", 10), idSql: 10, referencia: "IT-20261104", nombre: "Quito – Manta – Quito · 04/11/2026", estado: "ACTIVO", tramos: [{ idSql: 21, orden: 1, vueloId: oid("05", 35) }, { idSql: 22, orden: 2, vueloId: oid("05", 36) }] },
+  { _id: oid("07", 11), idSql: 11, referencia: "IT-20261105", nombre: "Quito – Guayaquil – Quito · 05/11/2026", estado: "ACTIVO", tramos: [{ idSql: 23, orden: 1, vueloId: oid("05", 26) }, { idSql: 24, orden: 2, vueloId: oid("05", 27) }] },
+  { _id: oid("07", 12), idSql: 12, referencia: "IT-20261106", nombre: "Quito – Manta – Quito · 06/11/2026", estado: "ACTIVO", tramos: [{ idSql: 25, orden: 1, vueloId: oid("05", 38) }, { idSql: 26, orden: 2, vueloId: oid("05", 39) }] },
+  { _id: oid("07", 13), idSql: 13, referencia: "IT-20261107", nombre: "Quito – Guayaquil – Quito · 07/11/2026", estado: "ACTIVO", tramos: [{ idSql: 27, orden: 1, vueloId: oid("05", 29) }, { idSql: 28, orden: 2, vueloId: oid("05", 30) }] },
+  { _id: oid("07", 14), idSql: 14, referencia: "IT-20261108", nombre: "Quito – Galápagos – Quito (escala en Guayaquil) · 08/11/2026", estado: "ACTIVO", tramos: [{ idSql: 29, orden: 1, vueloId: oid("05", 41) }, { idSql: 30, orden: 2, vueloId: oid("05", 42) }, { idSql: 31, orden: 3, vueloId: oid("05", 43) }, { idSql: 32, orden: 4, vueloId: oid("05", 44) }] }
+]);
+print('  itinerarios: ' + db.itinerarios.countDocuments() + ' documentos');
+
+// 8. reservas (usuarioId = AspNetUsers.Id de SQL Server, sin relacion fisica)
+db.reservas.insertMany([
+  { _id: oid("08", 1), idSql: 1, codigoReserva: "RV00000001", usuarioId: "7c1e4a20-0001-4b6e-9a01-000000000001", fechaCreacion: ISODate("2026-09-28T09:20:00.000Z"), fechaExpiracion: null, estado: "CONFIRMADA" },
+  { _id: oid("08", 2), idSql: 2, codigoReserva: "RV00000002", usuarioId: "7c1e4a20-0002-4b6e-9a01-000000000002", fechaCreacion: ISODate("2026-10-01T11:05:00.000Z"), fechaExpiracion: null, estado: "CONFIRMADA" },
+  { _id: oid("08", 3), idSql: 3, codigoReserva: "RV00000003", usuarioId: "7c1e4a20-0003-4b6e-9a01-000000000003", fechaCreacion: ISODate("2026-10-02T16:45:00.000Z"), fechaExpiracion: null, estado: "CONFIRMADA" },
+  { _id: oid("08", 4), idSql: 4, codigoReserva: "RV00000004", usuarioId: "7c1e4a20-0004-4b6e-9a01-000000000004", fechaCreacion: ISODate("2026-10-03T08:30:00.000Z"), fechaExpiracion: null, estado: "CONFIRMADA" },
+  { _id: oid("08", 5), idSql: 5, codigoReserva: "RV00000005", usuarioId: "7c1e4a20-0005-4b6e-9a01-000000000005", fechaCreacion: ISODate("2026-10-04T10:10:00.000Z"), fechaExpiracion: null, estado: "CANCELADA" },
+  { _id: oid("08", 6), idSql: 6, codigoReserva: "RV00000006", usuarioId: "7c1e4a20-0001-4b6e-9a01-000000000001", fechaCreacion: ISODate("2026-10-10T14:35:00.000Z"), fechaExpiracion: null, estado: "CONFIRMADA" },
+  { _id: oid("08", 7), idSql: 7, codigoReserva: "RV00000007", usuarioId: "7c1e4a20-0002-4b6e-9a01-000000000002", fechaCreacion: ISODate("2026-10-12T18:50:00.000Z"), fechaExpiracion: null, estado: "CONFIRMADA" },
+  { _id: oid("08", 8), idSql: 8, codigoReserva: "RV00000008", usuarioId: "7c1e4a20-0003-4b6e-9a01-000000000003", fechaCreacion: ISODate("2026-10-14T07:55:00.000Z"), fechaExpiracion: null, estado: "CONFIRMADA" },
+  { _id: oid("08", 9), idSql: 9, codigoReserva: "RV00000009", usuarioId: "7c1e4a20-0004-4b6e-9a01-000000000004", fechaCreacion: ISODate("2026-10-15T08:05:00.000Z"), fechaExpiracion: ISODate("2026-10-16T08:05:00.000Z"), estado: "EXPIRADA" },
+  { _id: oid("08", 10), idSql: 10, codigoReserva: "RV00000010", usuarioId: "7c1e4a20-0005-4b6e-9a01-000000000005", fechaCreacion: ISODate("2026-10-20T15:05:00.000Z"), fechaExpiracion: ISODate("2026-10-22T15:05:00.000Z"), estado: "PENDIENTE" },
+  { _id: oid("08", 11), idSql: 11, codigoReserva: "RV00000011", usuarioId: "7c1e4a20-0001-4b6e-9a01-000000000001", fechaCreacion: ISODate("2026-10-21T09:00:00.000Z"), fechaExpiracion: ISODate("2026-10-23T09:00:00.000Z"), estado: "PENDIENTE" },
+  { _id: oid("08", 12), idSql: 12, codigoReserva: "RV00000012", usuarioId: "7c1e4a20-0002-4b6e-9a01-000000000002", fechaCreacion: ISODate("2026-10-19T12:15:00.000Z"), fechaExpiracion: null, estado: "CONFIRMADA" }
+]);
+print('  reservas: ' + db.reservas.countDocuments() + ' documentos');
+
+// 9. asignaciones (reserva-pasajero-vuelo como referencias; check-in embebido)
+db.asignaciones.insertMany([
+  { _id: oid("09", 1), idSql: 1, reservaId: oid("08", 2), pasajeroId: oid("06", 8), vueloId: oid("05", 1), numeroAsiento: 1, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-01T11:05:00.000Z"), checkIn: { idSql: 1, fechaRegistro: ISODate("2026-10-12T13:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 2), idSql: 2, reservaId: oid("08", 2), pasajeroId: oid("06", 9), vueloId: oid("05", 1), numeroAsiento: 2, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-01T11:05:00.000Z"), checkIn: { idSql: 2, fechaRegistro: ISODate("2026-10-12T13:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 3), idSql: 3, reservaId: oid("08", 7), pasajeroId: oid("06", 17), vueloId: oid("05", 23), numeroAsiento: 1, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-12T18:50:00.000Z"), checkIn: null },
+  { _id: oid("09", 4), idSql: 4, reservaId: oid("08", 4), pasajeroId: oid("06", 11), vueloId: oid("05", 4), numeroAsiento: 1, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-03T08:30:00.000Z"), checkIn: { idSql: 3, fechaRegistro: ISODate("2026-10-14T13:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 5), idSql: 5, reservaId: oid("08", 4), pasajeroId: oid("06", 12), vueloId: oid("05", 4), numeroAsiento: 2, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-03T08:30:00.000Z"), checkIn: { idSql: 4, fechaRegistro: ISODate("2026-10-14T13:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 6), idSql: 6, reservaId: oid("08", 4), pasajeroId: oid("06", 13), vueloId: oid("05", 4), numeroAsiento: 3, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-03T08:30:00.000Z"), checkIn: { idSql: 5, fechaRegistro: ISODate("2026-10-14T13:00:00.000Z"), estado: "ANULADO" } },
+  { _id: oid("09", 7), idSql: 7, reservaId: oid("08", 10), pasajeroId: oid("06", 22), vueloId: oid("05", 26), numeroAsiento: 1, importeTramo: 450.00, estado: "PENDIENTE", fechaAsignacion: ISODate("2026-10-20T15:05:00.000Z"), checkIn: null },
+  { _id: oid("09", 8), idSql: 8, reservaId: oid("08", 10), pasajeroId: oid("06", 23), vueloId: oid("05", 26), numeroAsiento: 2, importeTramo: 450.00, estado: "PENDIENTE", fechaAsignacion: ISODate("2026-10-20T15:05:00.000Z"), checkIn: null },
+  { _id: oid("09", 9), idSql: 9, reservaId: oid("08", 12), pasajeroId: oid("06", 8), vueloId: oid("05", 29), numeroAsiento: 2, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-19T12:15:00.000Z"), checkIn: null },
+  { _id: oid("09", 10), idSql: 10, reservaId: oid("08", 12), pasajeroId: oid("06", 24), vueloId: oid("05", 29), numeroAsiento: 1, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-19T12:15:00.000Z"), checkIn: null },
+  { _id: oid("09", 11), idSql: 11, reservaId: oid("08", 1), pasajeroId: oid("06", 1), vueloId: oid("05", 19), numeroAsiento: 1, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 6, fechaRegistro: ISODate("2026-10-17T13:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 12), idSql: 12, reservaId: oid("08", 1), pasajeroId: oid("06", 2), vueloId: oid("05", 19), numeroAsiento: 2, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 7, fechaRegistro: ISODate("2026-10-17T13:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 13), idSql: 13, reservaId: oid("08", 1), pasajeroId: oid("06", 3), vueloId: oid("05", 19), numeroAsiento: 3, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 8, fechaRegistro: ISODate("2026-10-17T13:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 14), idSql: 14, reservaId: oid("08", 1), pasajeroId: oid("06", 4), vueloId: oid("05", 19), numeroAsiento: 4, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 9, fechaRegistro: ISODate("2026-10-17T13:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 15), idSql: 15, reservaId: oid("08", 1), pasajeroId: oid("06", 5), vueloId: oid("05", 19), numeroAsiento: 5, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 10, fechaRegistro: ISODate("2026-10-17T13:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 16), idSql: 16, reservaId: oid("08", 1), pasajeroId: oid("06", 6), vueloId: oid("05", 19), numeroAsiento: 6, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 11, fechaRegistro: ISODate("2026-10-17T13:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 17), idSql: 17, reservaId: oid("08", 1), pasajeroId: oid("06", 7), vueloId: oid("05", 19), numeroAsiento: 7, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 12, fechaRegistro: ISODate("2026-10-17T13:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 18), idSql: 18, reservaId: oid("08", 8), pasajeroId: oid("06", 18), vueloId: oid("05", 41), numeroAsiento: 1, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-14T07:55:00.000Z"), checkIn: null },
+  { _id: oid("09", 19), idSql: 19, reservaId: oid("08", 8), pasajeroId: oid("06", 19), vueloId: oid("05", 41), numeroAsiento: 2, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-14T07:55:00.000Z"), checkIn: null },
+  { _id: oid("09", 20), idSql: 20, reservaId: oid("08", 8), pasajeroId: oid("06", 20), vueloId: oid("05", 41), numeroAsiento: 3, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-14T07:55:00.000Z"), checkIn: null },
+  { _id: oid("09", 21), idSql: 21, reservaId: oid("08", 2), pasajeroId: oid("06", 8), vueloId: oid("05", 2), numeroAsiento: 1, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-01T11:05:00.000Z"), checkIn: { idSql: 13, fechaRegistro: ISODate("2026-10-12T18:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 22), idSql: 22, reservaId: oid("08", 2), pasajeroId: oid("06", 9), vueloId: oid("05", 2), numeroAsiento: 2, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-01T11:05:00.000Z"), checkIn: { idSql: 14, fechaRegistro: ISODate("2026-10-12T18:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 23), idSql: 23, reservaId: oid("08", 7), pasajeroId: oid("06", 17), vueloId: oid("05", 24), numeroAsiento: 1, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-12T18:50:00.000Z"), checkIn: null },
+  { _id: oid("09", 24), idSql: 24, reservaId: oid("08", 11), pasajeroId: oid("06", 1), vueloId: oid("05", 30), numeroAsiento: 1, importeTramo: 450.00, estado: "PENDIENTE", fechaAsignacion: ISODate("2026-10-21T09:00:00.000Z"), checkIn: null },
+  { _id: oid("09", 25), idSql: 25, reservaId: oid("08", 1), pasajeroId: oid("06", 1), vueloId: oid("05", 22), numeroAsiento: 1, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 15, fechaRegistro: ISODate("2026-10-17T22:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 26), idSql: 26, reservaId: oid("08", 1), pasajeroId: oid("06", 2), vueloId: oid("05", 22), numeroAsiento: 2, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 16, fechaRegistro: ISODate("2026-10-17T22:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 27), idSql: 27, reservaId: oid("08", 1), pasajeroId: oid("06", 3), vueloId: oid("05", 22), numeroAsiento: 3, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 17, fechaRegistro: ISODate("2026-10-17T22:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 28), idSql: 28, reservaId: oid("08", 1), pasajeroId: oid("06", 4), vueloId: oid("05", 22), numeroAsiento: 4, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 18, fechaRegistro: ISODate("2026-10-17T22:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 29), idSql: 29, reservaId: oid("08", 1), pasajeroId: oid("06", 5), vueloId: oid("05", 22), numeroAsiento: 5, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 19, fechaRegistro: ISODate("2026-10-17T22:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 30), idSql: 30, reservaId: oid("08", 1), pasajeroId: oid("06", 6), vueloId: oid("05", 22), numeroAsiento: 6, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 20, fechaRegistro: ISODate("2026-10-17T22:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 31), idSql: 31, reservaId: oid("08", 1), pasajeroId: oid("06", 7), vueloId: oid("05", 22), numeroAsiento: 7, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 21, fechaRegistro: ISODate("2026-10-17T22:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 32), idSql: 32, reservaId: oid("08", 8), pasajeroId: oid("06", 18), vueloId: oid("05", 44), numeroAsiento: 1, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-14T07:55:00.000Z"), checkIn: null },
+  { _id: oid("09", 33), idSql: 33, reservaId: oid("08", 8), pasajeroId: oid("06", 19), vueloId: oid("05", 44), numeroAsiento: 2, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-14T07:55:00.000Z"), checkIn: null },
+  { _id: oid("09", 34), idSql: 34, reservaId: oid("08", 8), pasajeroId: oid("06", 20), vueloId: oid("05", 44), numeroAsiento: 3, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-14T07:55:00.000Z"), checkIn: null },
+  { _id: oid("09", 35), idSql: 35, reservaId: oid("08", 3), pasajeroId: oid("06", 10), vueloId: oid("05", 10), numeroAsiento: 1, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-02T16:45:00.000Z"), checkIn: { idSql: 22, fechaRegistro: ISODate("2026-10-11T13:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 36), idSql: 36, reservaId: oid("08", 6), pasajeroId: oid("06", 15), vueloId: oid("05", 32), numeroAsiento: 1, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-10T14:35:00.000Z"), checkIn: null },
+  { _id: oid("09", 37), idSql: 37, reservaId: oid("08", 6), pasajeroId: oid("06", 16), vueloId: oid("05", 32), numeroAsiento: 2, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-10T14:35:00.000Z"), checkIn: null },
+  { _id: oid("09", 38), idSql: 38, reservaId: oid("08", 5), pasajeroId: oid("06", 14), vueloId: oid("05", 13), numeroAsiento: 1, importeTramo: 450.00, estado: "CANCELADA", fechaAsignacion: ISODate("2026-10-04T10:10:00.000Z"), checkIn: null },
+  { _id: oid("09", 39), idSql: 39, reservaId: oid("08", 9), pasajeroId: oid("06", 21), vueloId: oid("05", 35), numeroAsiento: 1, importeTramo: 450.00, estado: "LIBERADA", fechaAsignacion: ISODate("2026-10-15T08:05:00.000Z"), checkIn: null },
+  { _id: oid("09", 40), idSql: 40, reservaId: oid("08", 3), pasajeroId: oid("06", 10), vueloId: oid("05", 11), numeroAsiento: 1, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-02T16:45:00.000Z"), checkIn: { idSql: 23, fechaRegistro: ISODate("2026-10-11T18:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 41), idSql: 41, reservaId: oid("08", 6), pasajeroId: oid("06", 15), vueloId: oid("05", 33), numeroAsiento: 1, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-10T14:35:00.000Z"), checkIn: null },
+  { _id: oid("09", 42), idSql: 42, reservaId: oid("08", 6), pasajeroId: oid("06", 16), vueloId: oid("05", 33), numeroAsiento: 2, importeTramo: 450.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-10T14:35:00.000Z"), checkIn: null },
+  { _id: oid("09", 43), idSql: 43, reservaId: oid("08", 1), pasajeroId: oid("06", 1), vueloId: oid("05", 20), numeroAsiento: 1, importeTramo: 650.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 24, fechaRegistro: ISODate("2026-10-17T15:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 44), idSql: 44, reservaId: oid("08", 1), pasajeroId: oid("06", 2), vueloId: oid("05", 20), numeroAsiento: 2, importeTramo: 650.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 25, fechaRegistro: ISODate("2026-10-17T15:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 45), idSql: 45, reservaId: oid("08", 1), pasajeroId: oid("06", 3), vueloId: oid("05", 20), numeroAsiento: 3, importeTramo: 650.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 26, fechaRegistro: ISODate("2026-10-17T15:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 46), idSql: 46, reservaId: oid("08", 1), pasajeroId: oid("06", 4), vueloId: oid("05", 20), numeroAsiento: 4, importeTramo: 650.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 27, fechaRegistro: ISODate("2026-10-17T15:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 47), idSql: 47, reservaId: oid("08", 1), pasajeroId: oid("06", 5), vueloId: oid("05", 20), numeroAsiento: 5, importeTramo: 650.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 28, fechaRegistro: ISODate("2026-10-17T15:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 48), idSql: 48, reservaId: oid("08", 1), pasajeroId: oid("06", 6), vueloId: oid("05", 20), numeroAsiento: 6, importeTramo: 650.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 29, fechaRegistro: ISODate("2026-10-17T15:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 49), idSql: 49, reservaId: oid("08", 1), pasajeroId: oid("06", 7), vueloId: oid("05", 20), numeroAsiento: 7, importeTramo: 650.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 30, fechaRegistro: ISODate("2026-10-17T15:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 50), idSql: 50, reservaId: oid("08", 8), pasajeroId: oid("06", 18), vueloId: oid("05", 42), numeroAsiento: 1, importeTramo: 650.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-14T07:55:00.000Z"), checkIn: null },
+  { _id: oid("09", 51), idSql: 51, reservaId: oid("08", 8), pasajeroId: oid("06", 19), vueloId: oid("05", 42), numeroAsiento: 2, importeTramo: 650.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-14T07:55:00.000Z"), checkIn: null },
+  { _id: oid("09", 52), idSql: 52, reservaId: oid("08", 8), pasajeroId: oid("06", 20), vueloId: oid("05", 42), numeroAsiento: 3, importeTramo: 650.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-14T07:55:00.000Z"), checkIn: null },
+  { _id: oid("09", 53), idSql: 53, reservaId: oid("08", 1), pasajeroId: oid("06", 1), vueloId: oid("05", 21), numeroAsiento: 1, importeTramo: 650.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 31, fechaRegistro: ISODate("2026-10-17T19:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 54), idSql: 54, reservaId: oid("08", 1), pasajeroId: oid("06", 2), vueloId: oid("05", 21), numeroAsiento: 2, importeTramo: 650.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 32, fechaRegistro: ISODate("2026-10-17T19:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 55), idSql: 55, reservaId: oid("08", 1), pasajeroId: oid("06", 3), vueloId: oid("05", 21), numeroAsiento: 3, importeTramo: 650.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 33, fechaRegistro: ISODate("2026-10-17T19:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 56), idSql: 56, reservaId: oid("08", 1), pasajeroId: oid("06", 4), vueloId: oid("05", 21), numeroAsiento: 4, importeTramo: 650.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 34, fechaRegistro: ISODate("2026-10-17T19:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 57), idSql: 57, reservaId: oid("08", 1), pasajeroId: oid("06", 5), vueloId: oid("05", 21), numeroAsiento: 5, importeTramo: 650.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 35, fechaRegistro: ISODate("2026-10-17T19:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 58), idSql: 58, reservaId: oid("08", 1), pasajeroId: oid("06", 6), vueloId: oid("05", 21), numeroAsiento: 6, importeTramo: 650.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 36, fechaRegistro: ISODate("2026-10-17T19:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 59), idSql: 59, reservaId: oid("08", 1), pasajeroId: oid("06", 7), vueloId: oid("05", 21), numeroAsiento: 7, importeTramo: 650.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-09-28T09:20:00.000Z"), checkIn: { idSql: 37, fechaRegistro: ISODate("2026-10-17T19:00:00.000Z"), estado: "COMPLETADO" } },
+  { _id: oid("09", 60), idSql: 60, reservaId: oid("08", 8), pasajeroId: oid("06", 18), vueloId: oid("05", 43), numeroAsiento: 1, importeTramo: 650.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-14T07:55:00.000Z"), checkIn: null },
+  { _id: oid("09", 61), idSql: 61, reservaId: oid("08", 8), pasajeroId: oid("06", 19), vueloId: oid("05", 43), numeroAsiento: 2, importeTramo: 650.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-14T07:55:00.000Z"), checkIn: null },
+  { _id: oid("09", 62), idSql: 62, reservaId: oid("08", 8), pasajeroId: oid("06", 20), vueloId: oid("05", 43), numeroAsiento: 3, importeTramo: 650.00, estado: "CONFIRMADA", fechaAsignacion: ISODate("2026-10-14T07:55:00.000Z"), checkIn: null }
+]);
+print('  asignaciones: ' + db.asignaciones.countDocuments() + ' documentos');
+
+// 10. compras (pagos y comprobantes embebidos)
+db.compras.insertMany([
+  { _id: oid("0a", 1), idSql: 1, reservaId: oid("08", 1), fechaCompra: ISODate("2026-09-28T09:50:00.000Z"), importe: 15400.00, moneda: "USD", estado: "PAGADA", claveIdempotencia: "ef9950eb-1926-4c3d-b388-e998d5b68693", pagos: [{ idSql: 1, fechaPago: ISODate("2026-09-28T09:52:00.000Z"), importe: 15400.00, estado: "RECHAZADO", metodoPago: "TARJETA_DEBITO", marcaTarjeta: "MASTERCARD", ultimosCuatroDigitos: "0000", nombreTitular: "TITULAR FICTICIO", codigoOperacion: "SIM-RV00000001-01", esSimulado: true, mensajeResultado: "Pago simulado rechazado (dato de demostración)." }, { idSql: 3, fechaPago: ISODate("2026-09-28T09:55:00.000Z"), importe: 15400.00, estado: "APROBADO", metodoPago: "TARJETA_CREDITO", marcaTarjeta: "VISA", ultimosCuatroDigitos: "0001", nombreTitular: "TITULAR FICTICIO", codigoOperacion: "SIM-RV00000001-02", esSimulado: true, mensajeResultado: "Pago simulado aprobado (dato de demostración)." }], comprobantes: [{ idSql: 1, tipo: "CONFIRMACION", numero: "CNF-000001", fechaEmision: ISODate("2026-09-28T09:56:00.000Z"), estado: "EMITIDO" }, { idSql: 10, tipo: "FACTURA", numero: "ACAD-000001", fechaEmision: ISODate("2026-09-28T09:57:00.000Z"), estado: "EMITIDO" }] },
+  { _id: oid("0a", 2), idSql: 2, reservaId: oid("08", 2), fechaCompra: ISODate("2026-10-01T11:35:00.000Z"), importe: 1800.00, moneda: "USD", estado: "PAGADA", claveIdempotencia: "63154f0a-d1b4-43c3-b6c6-fbad4355897f", pagos: [{ idSql: 4, fechaPago: ISODate("2026-10-01T11:40:00.000Z"), importe: 1800.00, estado: "APROBADO", metodoPago: "TARJETA_CREDITO", marcaTarjeta: "MASTERCARD", ultimosCuatroDigitos: "0002", nombreTitular: "TITULAR FICTICIO", codigoOperacion: "SIM-RV00000002-02", esSimulado: true, mensajeResultado: "Pago simulado aprobado (dato de demostración)." }], comprobantes: [{ idSql: 2, tipo: "CONFIRMACION", numero: "CNF-000002", fechaEmision: ISODate("2026-10-01T11:41:00.000Z"), estado: "EMITIDO" }, { idSql: 11, tipo: "FACTURA", numero: "ACAD-000002", fechaEmision: ISODate("2026-10-01T11:42:00.000Z"), estado: "EMITIDO" }] },
+  { _id: oid("0a", 3), idSql: 3, reservaId: oid("08", 3), fechaCompra: ISODate("2026-10-02T17:15:00.000Z"), importe: 900.00, moneda: "USD", estado: "PAGADA", claveIdempotencia: "694a91dd-970f-4d62-b34d-32aa328f99d6", pagos: [{ idSql: 5, fechaPago: ISODate("2026-10-02T17:20:00.000Z"), importe: 900.00, estado: "APROBADO", metodoPago: "TARJETA_CREDITO", marcaTarjeta: "AMEX", ultimosCuatroDigitos: "0003", nombreTitular: "TITULAR FICTICIO", codigoOperacion: "SIM-RV00000003-02", esSimulado: true, mensajeResultado: "Pago simulado aprobado (dato de demostración)." }], comprobantes: [{ idSql: 3, tipo: "CONFIRMACION", numero: "CNF-000003", fechaEmision: ISODate("2026-10-02T17:21:00.000Z"), estado: "EMITIDO" }, { idSql: 12, tipo: "FACTURA", numero: "ACAD-000003", fechaEmision: ISODate("2026-10-02T17:22:00.000Z"), estado: "EMITIDO" }] },
+  { _id: oid("0a", 4), idSql: 4, reservaId: oid("08", 4), fechaCompra: ISODate("2026-10-03T09:00:00.000Z"), importe: 1350.00, moneda: "USD", estado: "PAGADA", claveIdempotencia: "7da71bf0-6d4c-4bbd-bd25-bd970bdf7310", pagos: [{ idSql: 6, fechaPago: ISODate("2026-10-03T09:05:00.000Z"), importe: 1350.00, estado: "APROBADO", metodoPago: "TARJETA_CREDITO", marcaTarjeta: "DINERS", ultimosCuatroDigitos: "0004", nombreTitular: "TITULAR FICTICIO", codigoOperacion: "SIM-RV00000004-02", esSimulado: true, mensajeResultado: "Pago simulado aprobado (dato de demostración)." }], comprobantes: [{ idSql: 4, tipo: "CONFIRMACION", numero: "CNF-000004", fechaEmision: ISODate("2026-10-03T09:06:00.000Z"), estado: "EMITIDO" }, { idSql: 13, tipo: "FACTURA", numero: "ACAD-000004", fechaEmision: ISODate("2026-10-03T09:07:00.000Z"), estado: "EMITIDO" }] },
+  { _id: oid("0a", 5), idSql: 5, reservaId: oid("08", 5), fechaCompra: ISODate("2026-10-04T10:40:00.000Z"), importe: 450.00, moneda: "USD", estado: "ANULADA", claveIdempotencia: "ad08d527-0f72-44fe-bbd0-552da543a681", pagos: [{ idSql: 7, fechaPago: ISODate("2026-10-04T10:45:00.000Z"), importe: 450.00, estado: "REVERSADO", metodoPago: "TARJETA_CREDITO", marcaTarjeta: "VISA", ultimosCuatroDigitos: "0005", nombreTitular: "TITULAR FICTICIO", codigoOperacion: "SIM-RV00000005-02", esSimulado: true, mensajeResultado: "Pago simulado reversado por cancelación (dato de demostración)." }], comprobantes: [{ idSql: 5, tipo: "CONFIRMACION", numero: "CNF-000005", fechaEmision: ISODate("2026-10-04T10:46:00.000Z"), estado: "ANULADO" }, { idSql: 14, tipo: "FACTURA", numero: "ACAD-000005", fechaEmision: ISODate("2026-10-04T10:47:00.000Z"), estado: "EMITIDO" }, { idSql: 19, tipo: "NOTA_CREDITO", numero: "NC-ACAD-000001", fechaEmision: ISODate("2026-10-06T10:40:00.000Z"), estado: "EMITIDO" }] },
+  { _id: oid("0a", 6), idSql: 6, reservaId: oid("08", 6), fechaCompra: ISODate("2026-10-10T15:05:00.000Z"), importe: 1800.00, moneda: "USD", estado: "PAGADA", claveIdempotencia: "d036accb-c035-46bb-b70f-6ba08c4b9a5c", pagos: [{ idSql: 8, fechaPago: ISODate("2026-10-10T15:10:00.000Z"), importe: 1800.00, estado: "APROBADO", metodoPago: "TARJETA_CREDITO", marcaTarjeta: "MASTERCARD", ultimosCuatroDigitos: "0006", nombreTitular: "TITULAR FICTICIO", codigoOperacion: "SIM-RV00000006-02", esSimulado: true, mensajeResultado: "Pago simulado aprobado (dato de demostración)." }], comprobantes: [{ idSql: 6, tipo: "CONFIRMACION", numero: "CNF-000006", fechaEmision: ISODate("2026-10-10T15:11:00.000Z"), estado: "EMITIDO" }, { idSql: 15, tipo: "FACTURA", numero: "ACAD-000006", fechaEmision: ISODate("2026-10-10T15:12:00.000Z"), estado: "EMITIDO" }] },
+  { _id: oid("0a", 7), idSql: 7, reservaId: oid("08", 7), fechaCompra: ISODate("2026-10-12T19:20:00.000Z"), importe: 900.00, moneda: "USD", estado: "PAGADA", claveIdempotencia: "ad402111-f739-4b1f-afdc-eb21d103389c", pagos: [{ idSql: 9, fechaPago: ISODate("2026-10-12T19:25:00.000Z"), importe: 900.00, estado: "APROBADO", metodoPago: "TARJETA_CREDITO", marcaTarjeta: "AMEX", ultimosCuatroDigitos: "0007", nombreTitular: "TITULAR FICTICIO", codigoOperacion: "SIM-RV00000007-02", esSimulado: true, mensajeResultado: "Pago simulado aprobado (dato de demostración)." }], comprobantes: [{ idSql: 7, tipo: "CONFIRMACION", numero: "CNF-000007", fechaEmision: ISODate("2026-10-12T19:26:00.000Z"), estado: "EMITIDO" }, { idSql: 16, tipo: "FACTURA", numero: "ACAD-000007", fechaEmision: ISODate("2026-10-12T19:27:00.000Z"), estado: "EMITIDO" }] },
+  { _id: oid("0a", 8), idSql: 8, reservaId: oid("08", 8), fechaCompra: ISODate("2026-10-14T08:25:00.000Z"), importe: 6600.00, moneda: "USD", estado: "PAGADA", claveIdempotencia: "ab889af8-131c-4365-83b5-b0e035b83f90", pagos: [{ idSql: 10, fechaPago: ISODate("2026-10-14T08:30:00.000Z"), importe: 6600.00, estado: "APROBADO", metodoPago: "TARJETA_CREDITO", marcaTarjeta: "DINERS", ultimosCuatroDigitos: "0008", nombreTitular: "TITULAR FICTICIO", codigoOperacion: "SIM-RV00000008-02", esSimulado: true, mensajeResultado: "Pago simulado aprobado (dato de demostración)." }], comprobantes: [{ idSql: 8, tipo: "CONFIRMACION", numero: "CNF-000008", fechaEmision: ISODate("2026-10-14T08:31:00.000Z"), estado: "EMITIDO" }, { idSql: 17, tipo: "FACTURA", numero: "ACAD-000008", fechaEmision: ISODate("2026-10-14T08:32:00.000Z"), estado: "EMITIDO" }] },
+  { _id: oid("0a", 9), idSql: 9, reservaId: oid("08", 10), fechaCompra: ISODate("2026-10-20T15:35:00.000Z"), importe: 900.00, moneda: "USD", estado: "PENDIENTE", claveIdempotencia: "a45a51bb-cf74-4cde-b595-563fd1f6a4cb", pagos: [{ idSql: 2, fechaPago: ISODate("2026-10-20T15:37:00.000Z"), importe: 900.00, estado: "RECHAZADO", metodoPago: "TARJETA_DEBITO", marcaTarjeta: "MASTERCARD", ultimosCuatroDigitos: "0000", nombreTitular: "TITULAR FICTICIO", codigoOperacion: "SIM-RV00000010-01", esSimulado: true, mensajeResultado: "Pago simulado rechazado (dato de demostración)." }], comprobantes: [] },
+  { _id: oid("0a", 10), idSql: 10, reservaId: oid("08", 12), fechaCompra: ISODate("2026-10-19T12:45:00.000Z"), importe: 900.00, moneda: "USD", estado: "PAGADA", claveIdempotencia: "6610b7bc-c766-459d-9d85-5e1698c45bca", pagos: [{ idSql: 11, fechaPago: ISODate("2026-10-19T12:50:00.000Z"), importe: 900.00, estado: "APROBADO", metodoPago: "TARJETA_CREDITO", marcaTarjeta: "MASTERCARD", ultimosCuatroDigitos: "0010", nombreTitular: "TITULAR FICTICIO", codigoOperacion: "SIM-RV00000012-02", esSimulado: true, mensajeResultado: "Pago simulado aprobado (dato de demostración)." }], comprobantes: [{ idSql: 9, tipo: "CONFIRMACION", numero: "CNF-000009", fechaEmision: ISODate("2026-10-19T12:51:00.000Z"), estado: "EMITIDO" }, { idSql: 18, tipo: "FACTURA", numero: "ACAD-000009", fechaEmision: ISODate("2026-10-19T12:52:00.000Z"), estado: "EMITIDO" }] }
+]);
+print('  compras: ' + db.compras.countDocuments() + ' documentos');
+
+// 11. datosEmisor
+db.datosEmisor.insertMany([
+  { _id: oid("0b", 1), idSql: 1, nombreComercial: "Aerolínea VIP (proyecto académico)", identificacion: "PENDIENTE DE DEFINICIÓN (DP-05)", direccion: "PENDIENTE DE DEFINICIÓN", telefono: null, correo: null, leyendaComprobante: "Comprobante académico de una operación simulada. No constituye factura tributaria ni documento autorizado." }
+]);
+print('  datosEmisor: ' + db.datosEmisor.countDocuments() + ' documentos');
+
+print("Carga terminada.");
+// ==========================================================================
+//  PARTE 3 - INDICES DE CONCURRENCIA (enunciado 11.3.6 y 11.3.8)
+// ==========================================================================
+use("AerolineaVIP_MongoBD");
+
+// Solo las asignaciones activas (PENDIENTE o CONFIRMADA) ocupan el asiento.
+// Una asignacion CANCELADA o LIBERADA deja el asiento libre para otra reserva.
+const asignacionActiva = { estado: { $in: ["PENDIENTE", "CONFIRMADA"] } };
+
+// Un asiento no puede asignarse dos veces en el mismo vuelo (RF-050, CP-012, CP-013)
+db.asignaciones.createIndex({ vueloId: 1, numeroAsiento: 1 },
+  { unique: true, partialFilterExpression: asignacionActiva, name: "ux_asiento_activo_por_vuelo" });
+// Un pasajero no puede ocupar dos asientos del mismo vuelo (RF-017)
+db.asignaciones.createIndex({ vueloId: 1, pasajeroId: 1 },
+  { unique: true, partialFilterExpression: asignacionActiva, name: "ux_pasajero_activo_por_vuelo" });
+// Codigo de reserva unico
+db.reservas.createIndex({ codigoReserva: 1 },
+  { unique: true, partialFilterExpression: { codigoReserva: { $type: "string" } } });
+// Prevencion de reservas duplicadas del mismo titular (consulta)
+db.reservas.createIndex({ usuarioId: 1, estado: 1 });
+// Una compra por clave de idempotencia (RF-034: reintentos no duplican)
+db.compras.createIndex({ claveIdempotencia: 1 }, { unique: true });
+// Busqueda de vuelos por ruta y fecha, y conflictos de aeronave
+db.vuelos.createIndex({ "ruta.rutaId": 1, fechaOperacion: 1 });
+db.vuelos.createIndex({ "aeronave.aeronaveId": 1, fechaOperacion: 1 });
+// La misma frecuencia no se programa dos veces el mismo dia
+db.vuelos.createIndex({ "frecuencia.idSql": 1, fechaOperacion: 1 }, { unique: true });
+
+// ==========================================================================
+//  PARTE 4 - PROGRAMACION FUTURA (vuelos de diciembre 2026 a febrero 2027)
+//  Los datos historicos (oct-nov 2026) ya pasaron; para poder buscar y
+//  reservar se generan los vuelos de las proximas semanas a partir de las
+//  frecuencias de cada ruta (respetando el dia de operacion, RT-02).
+//  Aeronave por dia (sin solapamientos, RT-03):
+//    martes/jueves/sabado -> AV-01 (Guayaquil)
+//    lunes/miercoles/viernes -> AV-02 (Manta)
+//    domingo -> AV-03 (Galapagos con escalas)
+// ==========================================================================
+(function () {
+  const aeronaves = {};
+  db.aeronaves.find().forEach(a => { aeronaves[a.matricula] = a; });
+  const aeronavePorDia = { 1: "AV-02", 2: "AV-01", 3: "AV-02", 4: "AV-01", 5: "AV-02", 6: "AV-01", 7: "AV-03" };
+
+  let idSql = (db.vuelos.find().sort({ idSql: -1 }).limit(1).toArray()[0] || { idSql: 0 }).idSql;
+  let idItinerario = (db.itinerarios.find().sort({ idSql: -1 }).limit(1).toArray()[0] || { idSql: 0 }).idSql;
+  let idTramo = 0;
+  db.itinerarios.find().forEach(i => i.tramos.forEach(t => { if (t.idSql > idTramo) idTramo = t.idSql; }));
+
+  const rutas = db.rutas.find({ activa: true }).toArray();
+  const inicio = new Date(Date.UTC(2026, 11, 1));   // 1 de diciembre de 2026
+  const fin = new Date(Date.UTC(2027, 1, 28));      // 28 de febrero de 2027
+  const nuevos = [];
+
+  for (let d = new Date(inicio); d <= fin; d.setUTCDate(d.getUTCDate() + 1)) {
+    const dia = ((d.getUTCDay() + 6) % 7) + 1;      // 1 = lunes ... 7 = domingo
+    const a = aeronaves[aeronavePorDia[dia]];
+    rutas.forEach(r => r.frecuencias.filter(f => f.activa && f.diaSemana === dia).forEach(f => {
+      idSql++;
+      nuevos.push({
+        _id: new ObjectId(),
+        idSql: idSql,
+        fechaOperacion: new Date(d.getTime()),
+        estado: "PROGRAMADO",
+        ruta: { rutaId: r._id, tarifaReferencial: r.tarifaReferencial, origen: r.origen, destino: r.destino },
+        frecuencia: { idSql: f.idSql, diaSemana: f.diaSemana, horaSalida: f.horaSalida, horaLlegada: f.horaLlegada },
+        aeronave: {
+          aeronaveId: a._id, matricula: a.matricula, modelo: a.modelo.nombre,
+          fabricante: a.modelo.fabricante, capacidadAsientos: a.modelo.capacidadAsientos
+        }
+      });
+    }));
+  }
+  if (nuevos.length > 0) db.vuelos.insertMany(nuevos);
+
+  // Itinerario dominical a Galapagos (4 tramos: UIO-GYE, GYE-GPS, GPS-GYE, GYE-UIO)
+  const ordenGalapagos = [19, 20, 21, 22];
+  const itinerarios = [];
+  const domingos = {};
+  nuevos.filter(v => ordenGalapagos.includes(v.frecuencia.idSql)).forEach(v => {
+    const k = v.fechaOperacion.toISOString().substring(0, 10);
+    (domingos[k] = domingos[k] || []).push(v);
+  });
+  Object.keys(domingos).sort().forEach(k => {
+    const vuelos = domingos[k].sort((x, y) => ordenGalapagos.indexOf(x.frecuencia.idSql) - ordenGalapagos.indexOf(y.frecuencia.idSql));
+    if (vuelos.length !== 4) return;
+    idItinerario++;
+    const p = k.split("-");
+    itinerarios.push({
+      _id: new ObjectId(),
+      idSql: idItinerario,
+      referencia: "IT-" + k.replace(/-/g, ""),
+      nombre: "Quito – Galápagos – Quito (con escalas) · " + p[2] + "/" + p[1] + "/" + p[0],
+      estado: "ACTIVO",
+      tramos: vuelos.map((v, i) => ({ idSql: ++idTramo, orden: i + 1, vueloId: v._id }))
+    });
+  });
+  if (itinerarios.length > 0) db.itinerarios.insertMany(itinerarios);
+
+  print("  vuelos futuros: " + nuevos.length + " documentos");
+  print("  itinerarios de Galápagos: " + itinerarios.length + " documentos");
+})();
+
+print("Inicialización de AerolineaVIP_MongoBD terminada.");

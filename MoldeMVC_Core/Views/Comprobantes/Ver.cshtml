@@ -1,0 +1,24 @@
+@model Compra
+@{
+    ViewData["Title"] = "Comprobante " + Model.ComprobanteSel!.numero;
+}
+
+<h2>Comprobante @Model.ComprobanteSel.numero</h2>
+
+@if (Model.comprobantes.Count > 1)
+{
+    <p>
+        Otros comprobantes de esta compra:
+        @foreach (var x in Model.comprobantes.Where(x => x.numero != Model.ComprobanteSel.numero))
+        {
+            <a class="me-2" asp-action="Ver" asp-route-id="@Model._id" asp-route-numero="@x.numero">@x.numero</a>
+        }
+    </p>
+}
+
+<partial name="_Comprobante" model="Model" />
+
+<p class="mt-3">
+    <a class="btn btn-dark" asp-action="Imprimir" asp-route-id="@Model._id" asp-route-numero="@Model.ComprobanteSel.numero" target="_blank" rel="noopener">Imprimir / Guardar como PDF</a>
+    <a class="btn btn-outline-dark" asp-action="Index">Volver a comprobantes</a>
+</p>

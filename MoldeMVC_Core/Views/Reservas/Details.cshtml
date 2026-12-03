@@ -1,0 +1,116 @@
+@model Reserva
+@{
+    ViewBag.Title = "Reserva " + Model.CodigoTexto;
+    bool esPersonal = User.IsInRole("Superusuario") || User.IsInRole("Administrador") || User.IsInRole("Counter");
+}
+
+<h2>Reserva @Model.CodigoTexto</h2>
+
+@if (TempData["Mensaje"] != null)
+{
+    <div class="alert alert-success" role="alert">@TempData["Mensaje"]</div>
+}
+@if (TempData["Error"] != null)
+{
+    <div class="alert alert-danger" role="alert">@TempData["Error"]</div>
+}
+
+@if (Model.EsPendiente)
+{
+    <div class="alert alert-warning" role="alert">
+        Estado: <strong>PENDIENTE de pago</strong>. Expira a las <strong>@Model.ExpiraHoraTexto</strong> (@Model.ExpiracionTexto); después los asientos se liberan.
+    </div>
+}
+
+<dl class="row">
+    <dt class="col-sm-3">Código</dt>
+    <dd class="col-sm-9">@Model.CodigoTexto</dd>
+    <dt class="col-sm-3">Estado</dt>
+    <dd class="col-sm-9"><span class="badge @Model.ClaseEstado">@Model.EstadoTexto</span></dd>
+    <dt class="col-sm-3">Titular</dt>
+    <dd class="col-sm-9">@Model.TitularNombre</dd>
+    <dt class="col-sm-3">@Html.DisplayNameFor(m => m.fechaCreacion)</dt>
+    <dd class="col-sm-9">@Model.FechaCreacionTexto</dd>
+    @if (Model.fechaExpiracion.HasValue)
+    {
+        <dt class="col-sm-3">@Html.DisplayNameFor(m => m.fechaExpiracion)</dt>
+        <dd class="col-sm-9">@Model.ExpiracionTexto</dd>
+    }
+    @if (!string.IsNullOrEmpty(Model.motivoCancelacion))
+    {
+        <dt class="col-sm-3">@Html.DisplayNameFor(m => m.motivoCancelacion)</dt>
+        <dd class="col-sm-9">@Model.motivoCancelacion</dd>
+    }
+    @if (Model.fechaCancelacion.HasValue)
+    {
+        <dt class="col-sm-3">@Html.DisplayNameFor(m => m.fechaCancelacion)</dt>
+        <dd class="col-sm-9">@Model.fechaCancelacion.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</dd>
+    }
+    <dt class="col-sm-3">Total</dt>
+    <dd class="col-sm-9">@Model.TotalTexto</dd>
+</dl>
+
+<h4>Pasajeros y asientos</h4>
+<table class="table">
+    <thead>
+        <tr><th>Pasajero</th><th>Vuelo</th><th>Ruta</th><th>Fecha y horario</th><th>Asiento</th><th>Estado</th><th>Check-in</th><th class="text-end">Importe</th></tr>
+    </thead>
+    <tbody>
+        @foreach (var a in Model.Asignaciones)
+        {
+            <tr>
+                <td>@a.PasajeroTexto</td>
+                <td>@a.VueloTexto</td>
+                <td>@a.RutaTexto</td>
+                <td>@a.HorarioTexto</td>
+                <td>@a.AsientoCodigo</td>
+                <td><span class="badge @a.ClaseEstado">@a.EstadoTexto</span></td>
+                <td>@a.CheckInTexto</td>
+                <td class="text-end">@a.ImporteTexto</td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@if (Model.Compra != null)
+{
+    <h4>Compra</h4>
+    <dl class="row">
+        <dt class="col-sm-3">Estado de la compra</dt>
+        <dd class="col-sm-9">@Model.Compra.estado</dd>
+        <dt class="col-sm-3">Importe</dt>
+        <dd class="col-sm-9">@Model.Compra.moneda @Model.Compra.importe.ToString("N2", System.Globalization.CultureInfo.InvariantCulture)</dd>
+        <dt class="col-sm-3">Fecha</dt>
+        <dd class="col-sm-9">@Model.Compra.fechaCompra.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</dd>
+        @if (Model.Compra.comprobantes.Count > 0)
+        {
+            <dt class="col-sm-3">Comprobantes</dt>
+            <dd class="col-sm-9">
+                @foreach (var c in Model.Compra.comprobantes)
+                {
+                    <div>@c.tipo · @c.numero (@c.estado)</div>
+                }
+            </dd>
+        }
+    </dl>
+}
+
+<p>
+    @if (Model.EsPendiente)
+    {
+        @Html.ActionLink("Continuar con el pago", "Pagar", "Compras", new { reservaId = Model._id }, new { @class = "btn btn-primary" })
+    }
+    @if (Model.Compra != null)
+    {
+        @Html.ActionLink("Consultar compra", "Confirmacion", "Compras", new { reservaId = Model._id }, new { @class = "btn btn-outline-dark" })
+    }
+    @if (Model.PuedeCancelar)
+    {
+        @Html.ActionLink("Solicitar cancelación", "Gestionar", new { id = Model._id }, new { @class = "btn btn-outline-danger" })
+    }
+    @Html.ActionLink("Mis reservas", "MisReservas", null, new { @class = "btn btn-outline-dark" })
+    @if (esPersonal)
+    {
+        @Html.ActionLink("Todas las reservas", "Index", null, new { @class = "btn btn-outline-dark" })
+    }
+</p>

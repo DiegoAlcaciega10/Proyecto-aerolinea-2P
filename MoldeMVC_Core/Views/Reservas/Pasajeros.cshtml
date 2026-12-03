@@ -1,0 +1,96 @@
+@using Microsoft.AspNetCore.Mvc.Rendering
+@model List<Pasajero>
+@{
+    ViewBag.Title = "Datos de los pasajeros";
+    var codigos = (List<string>)ViewBag.Asientos;
+    int maxPasajeros = (int)ViewBag.MaxPasajeros;
+    var tipos = (SelectList)ViewBag.TiposDocumento;
+}
+
+@await Html.PartialAsync("_PasosCompra", 2)
+
+<h2>Datos de los pasajeros</h2>
+@{ var tramosIt = ViewBag.EsItinerario == true ? (List<(Vuelo vuelo, List<string> codigos)>)ViewBag.Tramos : null; }
+@if (tramosIt != null)
+{
+    <p class="text-muted">Un pasajero por asiento en cada tramo del itinerario.</p>
+}
+else
+{
+    <p class="text-muted">Un pasajero por asiento. Asientos elegidos: <strong>@string.Join(", ", codigos)</strong>.</p>
+}
+
+<div asp-validation-summary="ModelOnly" class="text-danger"></div>
+
+<form asp-action="Pasajeros" method="post" novalidate="novalidate">
+    @for (int i = 0; i < Model.Count; i++)
+    {
+        <div class="card mb-3">
+            <div class="card-header">Pasajero @(i + 1) · @(tramosIt != null ? string.Join(" · ", tramosIt.Select(t => t.vuelo.ruta.origen.codigoIATA + "-" + t.vuelo.ruta.destino.codigoIATA + " " + (i < t.codigos.Count ? t.codigos[i] : ""))) : "Asiento " + (i < codigos.Count ? codigos[i] : ""))</div>
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <label asp-for="@Model[i].tipoDocumentoCodigo" class="form-label"></label>
+                        <select asp-for="@Model[i].tipoDocumentoCodigo" asp-items="tipos" class="form-select">
+                            <option value="">-- Seleccione --</option>
+                        </select>
+                        <span asp-validation-for="@Model[i].tipoDocumentoCodigo" class="text-danger"></span>
+                    </div>
+                    <div class="col-md-4">
+                        <label asp-for="@Model[i].numeroDocumento" class="form-label"></label>
+                        <input asp-for="@Model[i].numeroDocumento" class="form-control" />
+                        <span asp-validation-for="@Model[i].numeroDocumento" class="text-danger"></span>
+                    </div>
+                    <div class="col-md-4">
+                        <label asp-for="@Model[i].fechaNacimiento" class="form-label"></label>
+                        <input asp-for="@Model[i].fechaNacimiento" type="date" class="form-control" />
+                        <span asp-validation-for="@Model[i].fechaNacimiento" class="text-danger"></span>
+                    </div>
+                    <div class="col-md-6">
+                        <label asp-for="@Model[i].nombres" class="form-label"></label>
+                        <input asp-for="@Model[i].nombres" class="form-control" />
+                        <span asp-validation-for="@Model[i].nombres" class="text-danger"></span>
+                    </div>
+                    <div class="col-md-6">
+                        <label asp-for="@Model[i].apellidos" class="form-label"></label>
+                        <input asp-for="@Model[i].apellidos" class="form-control" />
+                        <span asp-validation-for="@Model[i].apellidos" class="text-danger"></span>
+                    </div>
+                    <div class="col-md-6">
+                        <label asp-for="@Model[i].correo" class="form-label"></label>
+                        <input asp-for="@Model[i].correo" type="email" class="form-control" />
+                        <span asp-validation-for="@Model[i].correo" class="text-danger"></span>
+                    </div>
+                    <div class="col-md-6">
+                        <label asp-for="@Model[i].telefono" class="form-label"></label>
+                        <input asp-for="@Model[i].telefono" class="form-control" />
+                        <span asp-validation-for="@Model[i].telefono" class="text-danger"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    <div class="mb-3">
+        @if (Model.Count < maxPasajeros)
+        {
+            <button type="submit" name="accion" value="agregar" class="btn btn-outline-dark" formnovalidate>Añadir pasajero (@Model.Count de @maxPasajeros)</button>
+        }
+        @if (Model.Count > 1)
+        {
+            <button type="submit" name="accion" value="quitar" class="btn btn-outline-secondary" formnovalidate>Quitar último pasajero</button>
+        }
+    </div>
+
+    <div>
+        <button type="submit" class="btn btn-primary">Continuar a la confirmación</button>
+        @if (tramosIt != null)
+        {
+            @Html.ActionLink("Cambiar asientos", "SeleccionItinerario", new { itinerarioId = (string)ViewBag.ItinerarioId, pasajeros = maxPasajeros }, new { @class = "btn btn-outline-dark" })
+        }
+        else
+        {
+            @Html.ActionLink("Cambiar asientos", "SeleccionAsiento", new { vueloId = ((Vuelo)ViewBag.Vuelo)._id, pasajeros = maxPasajeros }, new { @class = "btn btn-outline-dark" })
+        }
+    </div>
+</form>

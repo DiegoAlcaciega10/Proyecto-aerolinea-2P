@@ -1,0 +1,96 @@
+@using MoldeMVC_Core.Services
+@{
+    ViewData["Title"] = "Inicio";
+    ViewBag.Title = "Inicio";
+}
+
+<main>
+    <section class="portada" aria-labelledby="titulo">
+        <div class="row align-items-center">
+            <div class="col-lg-5 mb-4">
+                <p class="portada-etiqueta">AEROLÍNEA VIP · Vuelos nacionales</p>
+                <h1 id="titulo">Vuela a tu próximo destino</h1>
+                <p class="lead">Reserva tu asiento entre Quito, Guayaquil, Manta y Galápagos en pocos pasos: busca, elige asiento, registra a tus pasajeros y paga.</p>
+                @if (User.Identity == null || !User.Identity.IsAuthenticated)
+                {
+                    <a href="/Identity/Account/Login" class="btn btn-outline-light me-2">Iniciar sesión</a>
+                    <a href="/Identity/Account/Register" class="btn btn-warning">Registrarse</a>
+                }
+            </div>
+            <div class="col-lg-7">
+                <div class="card buscador">
+                    <div class="card-body">
+                        <h2 class="h5 mb-3">Buscar vuelos</h2>
+                        <form method="get" asp-controller="Vuelos" asp-action="Resultados" id="formInicio">
+                            <div class="row">
+                                <div class="col-md-6 mb-3">
+                                    <label for="origenId" class="form-label">Origen *</label>
+                                    <select id="origenId" name="origenId" class="form-select" asp-items="ViewBag.OrigenId" required>
+                                        <option value="">Seleccionar origen</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label for="destinoId" class="form-label">Destino *</label>
+                                    <select id="destinoId" name="destinoId" class="form-select" asp-items="ViewBag.DestinoId" required>
+                                        <option value="">Seleccionar destino</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label for="fecha" class="form-label">Fecha de salida *</label>
+                                    <input type="date" id="fecha" name="fecha" class="form-control" min="@ServicioReservas.AhoraEcuador.ToString("yyyy-MM-dd")" required />
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label for="pasajeros" class="form-label">Pasajeros *</label>
+                                    <input type="number" id="pasajeros" name="pasajeros" class="form-control" min="1" max="7" value="1" required />
+                                </div>
+                            </div>
+                            <button type="submit" class="btn btn-primary">Buscar vuelos</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <div class="alert alert-light border mt-4" role="note">
+        Horarios sujetos a la programación establecida y disponibilidad real.
+    </div>
+
+    <h2 class="h4 mt-4 mb-3">Nuestras rutas</h2>
+    <div class="row">
+        <section class="col-md-4 mb-3">
+            <div class="card destino h-100">
+                <div class="card-body">
+                    <h3 class="h5">Guayaquil</h3>
+                    <p class="mb-1">Desde Quito</p>
+                    <p class="text-muted mb-0">Martes, jueves y sábado.</p>
+                </div>
+            </div>
+        </section>
+        <section class="col-md-4 mb-3">
+            <div class="card destino h-100">
+                <div class="card-body">
+                    <h3 class="h5">Manta</h3>
+                    <p class="mb-1">Desde Quito</p>
+                    <p class="text-muted mb-0">Lunes, miércoles y viernes.</p>
+                </div>
+            </div>
+        </section>
+        <section class="col-md-4 mb-3">
+            <div class="card destino h-100">
+                <div class="card-body">
+                    <h3 class="h5">Galápagos</h3>
+                    <p class="mb-1">Desde Quito, con escala en Guayaquil</p>
+                    <p class="text-muted mb-0">Domingo (itinerario con escalas).</p>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <h2 class="h4 mt-3 mb-3">Nuestra flota</h2>
+    <div class="card mb-4">
+        <div class="card-body">
+            <p class="mb-0">3 aeronaves Embraer Phenom 300E, con capacidad de 7 asientos cada una, para una experiencia de viaje exclusiva.</p>
+        </div>
+    </div>
+</main>

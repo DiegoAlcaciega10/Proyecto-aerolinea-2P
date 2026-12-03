@@ -1,0 +1,89 @@
+@model MoldeMVC_Core.Models.Catalogo
+
+@{
+    ViewData["Title"] = "Editar registro de catálogo";
+}
+
+<h1>Editar registro de catálogo</h1>
+<hr />
+<div class="row">
+    <div class="col-md-6">
+        <form asp-action="Edit" asp-route-id="@Model._id">
+            <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+            <input type="hidden" asp-for="_id" />
+            <input type="hidden" asp-for="tipo" />
+            <input type="hidden" asp-for="codigo" />
+            <div class="mb-3">
+                <label asp-for="tipo" class="form-label"></label>
+                <input value="@Model.tipo" class="form-control" disabled />
+            </div>
+            <div class="mb-3">
+                <label asp-for="codigo" class="form-label"></label>
+                <input value="@Model.codigo" class="form-control" disabled />
+            </div>
+            <div class="mb-3">
+                <label asp-for="descripcion" class="form-label"></label>
+                <input asp-for="descripcion" class="form-control" />
+                <span asp-validation-for="descripcion" class="text-danger"></span>
+            </div>
+
+            @if (Model.EsEstadoSistema)
+            {
+                <p class="text-muted small">Es un estado del sistema: solo se puede editar la descripción.</p>
+            }
+            else
+            {
+                <p class="text-muted small">Atributos opcionales (según el tipo de catálogo):</p>
+                <div class="mb-3">
+                    <label asp-for="activo" class="form-label"></label>
+                    <select asp-for="activo" class="form-select">
+                        <option value="">(no aplica)</option>
+                        <option value="True">Sí</option>
+                        <option value="False">No</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label asp-for="activa" class="form-label"></label>
+                    <select asp-for="activa" class="form-select">
+                        <option value="">(no aplica)</option>
+                        <option value="True">Sí</option>
+                        <option value="False">No</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label asp-for="ocupaInventario" class="form-label"></label>
+                    <select asp-for="ocupaInventario" class="form-select">
+                        <option value="">(no aplica)</option>
+                        <option value="True">Sí</option>
+                        <option value="False">No</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label asp-for="estadoVisual" class="form-label"></label>
+                    <input asp-for="estadoVisual" class="form-control" />
+                    <span asp-validation-for="estadoVisual" class="text-danger"></span>
+                </div>
+                <div class="mb-3">
+                    <label asp-for="longitudNumero" class="form-label"></label>
+                    <input asp-for="longitudNumero" class="form-control" type="number" />
+                    <span asp-validation-for="longitudNumero" class="text-danger"></span>
+                </div>
+                <div class="mb-3">
+                    <label asp-for="longitudCodigoSeguridad" class="form-label"></label>
+                    <input asp-for="longitudCodigoSeguridad" class="form-control" type="number" />
+                    <span asp-validation-for="longitudCodigoSeguridad" class="text-danger"></span>
+                </div>
+                <div class="mb-3">
+                    <label asp-for="prefijosReferencia" class="form-label"></label>
+                    <input asp-for="prefijosReferencia" class="form-control" />
+                    <span asp-validation-for="prefijosReferencia" class="text-danger"></span>
+                </div>
+            }
+            <input type="submit" value="Guardar" class="btn btn-primary" />
+        </form>
+    </div>
+</div>
+
+<div class="mt-3">
+    <a asp-action="Index" asp-route-tipo="@Model.tipo">Volver a la lista</a>
+</div>

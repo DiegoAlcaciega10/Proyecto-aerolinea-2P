@@ -1,0 +1,73 @@
+@model IEnumerable<Vuelo>
+
+@{
+    ViewData["Title"] = "Vuelos";
+    ViewBag.Title = "Vuelos";
+}
+
+@await Html.PartialAsync("_TabsVuelos", "Vuelos/Index")
+<h1>Vuelos</h1>
+
+<p><a asp-action="Create" class="btn btn-primary">Nuevo vuelo</a></p>
+
+<form method="get" asp-action="Index" class="row g-2 align-items-end mb-3">
+    <div class="col-auto">
+        <label for="fecha" class="form-label">Fecha</label>
+        <input type="date" id="fecha" name="fecha" class="form-control" value="@ViewData["Fecha"]" />
+    </div>
+    <div class="col-auto">
+        <label for="rutaId" class="form-label">Ruta</label>
+        <select id="rutaId" name="rutaId" class="form-select" asp-items="ViewBag.Rutas"><option value="">Todas</option></select>
+    </div>
+    <div class="col-auto">
+        <label for="estado" class="form-label">Estado</label>
+        <select id="estado" name="estado" class="form-select" asp-items="ViewBag.Estados"><option value="">Todos</option></select>
+    </div>
+    <div class="col-auto">
+        <button type="submit" class="btn btn-outline-dark">Filtrar</button>
+        <a asp-action="Index" class="btn btn-outline-secondary">Limpiar</a>
+    </div>
+</form>
+
+@if (!Model.Any())
+{
+    <div class="alert alert-info">No hay vuelos con los filtros indicados.</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Fecha</th>
+                    <th>Ruta</th>
+                    <th>Horario</th>
+                    <th>Aeronave</th>
+                    <th>Tarifa</th>
+                    <th>Disponibilidad</th>
+                    <th>Estado</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in Model)
+                {
+                    <tr>
+                        <td>@item.DiaTexto @item.FechaTexto</td>
+                        <td>@item.RutaTexto</td>
+                        <td>@item.HorarioTexto</td>
+                        <td>@item.AeronaveTexto</td>
+                        <td>@item.PrecioTexto</td>
+                        <td><span class="badge @item.ClaseDisponibilidad">@item.DisponibilidadTexto</span></td>
+                        <td>@item.estado</td>
+                        <td class="text-nowrap">
+                            <a asp-action="Details" asp-route-id="@item._id">Detalle</a> |
+                            <a asp-action="Edit" asp-route-id="@item._id">Editar</a> |
+                            <a asp-action="Delete" asp-route-id="@item._id">Eliminar</a>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}

@@ -1,0 +1,102 @@
+@model List<Reserva>
+@using System.Globalization
+@{
+    ViewData["Title"] = "Counter";
+    var q = (string?)ViewBag.Q;
+    var pasajeros = (Dictionary<string, string>)ViewBag.PasajerosPorReserva;
+    var hoy = (List<Vuelo>)ViewBag.VuelosHoy;
+    var manana = (List<Vuelo>)ViewBag.VuelosManana;
+}
+
+<h2>Atención en counter</h2>
+<p class="text-muted">Busque la reserva por código, por número de documento del pasajero o por nombre del titular.</p>
+
+<form method="get" asp-action="Index" class="row g-2 mb-4">
+    <div class="col-12 col-md-8">
+        <input type="text" name="q" value="@q" class="form-control" maxlength="60" placeholder="Código de reserva, documento o nombre" aria-label="Búsqueda" />
+    </div>
+    <div class="col-12 col-md-4">
+        <button type="submit" class="btn btn-primary">Buscar</button>
+        <a asp-action="Index" class="btn btn-outline-dark">Limpiar</a>
+    </div>
+</form>
+
+@if (!string.IsNullOrEmpty(q))
+{
+    <div class="card mb-4">
+        <div class="card-header">Resultados para "@q" (@Model.Count)</div>
+        <div class="table-responsive">
+            <table class="table table-striped mb-0 align-middle">
+                <thead><tr><th>Código</th><th>Estado</th><th>Titular</th><th>Vuelo(s)</th><th>Pasajeros</th><th>Acciones</th></tr></thead>
+                <tbody>
+                    @foreach (var r in Model)
+                    {
+                        <tr>
+                            <td>@r.CodigoTexto</td>
+                            <td><span class="badge @r.ClaseEstado">@r.EstadoTexto</span></td>
+                            <td>@r.TitularNombre</td>
+                            <td>
+                                @foreach (var v in r.Vuelos.OrderBy(v => v.fechaOperacion))
+                                {
+                                    <div class="small">@v.FechaTexto · @v.RutaTexto · @v.HorarioTexto</div>
+                                }
+                            </td>
+                            <td class="small">@pasajeros.GetValueOrDefault(r._id, "")</td>
+                            <td class="text-nowrap">
+                                <a class="btn btn-sm btn-outline-dark" asp-controller="Reservas" asp-action="Details" asp-route-id="@r._id">Ver detalle</a>
+                                @if (r.estado == "PENDIENTE")
+                                {
+                                    <a class="btn btn-sm btn-primary" asp-controller="Compras" asp-action="Pagar" asp-route-reservaId="@r._id">Cobrar</a>
+                                }
+                                @if (r.estado == "CONFIRMADA")
+                                {
+                                    <a class="btn btn-sm btn-outline-dark" asp-controller="CheckIn" asp-action="Index" asp-route-codigo="@r.CodigoTexto">Check-in</a>
+                                }
+                                @if (r.estado == "PENDIENTE" || r.estado == "CONFIRMADA")
+                                {
+                                    <a class="btn btn-sm btn-outline-danger" asp-controller="Reservas" asp-action="Gestionar" asp-route-id="@r._id">Cancelar</a>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    @if (Model.Count == 0)
+                    {
+                        <tr><td colspan="6" class="text-muted">No se encontraron reservas con ese criterio.</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+<div class="row g-3">
+    @foreach (var grupo in new[] { ("Vuelos de hoy", hoy), ("Vuelos de mañana", manana) })
+    {
+        <div class="col-lg-6">
+            <div class="card h-100">
+                <div class="card-header">@grupo.Item1</div>
+                <div class="table-responsive">
+                    <table class="table table-sm mb-0 align-middle">
+                        <thead><tr><th>Vuelo</th><th>Ruta</th><th>Horario</th><th>Estado</th><th>Ocupación</th></tr></thead>
+                        <tbody>
+                            @foreach (var v in grupo.Item2)
+                            {
+                                <tr>
+                                    <td>@v.idSql</td>
+                                    <td>@v.RutaTexto</td>
+                                    <td>@v.HorarioTexto</td>
+                                    <td>@v.estado</td>
+                                    <td><span class="badge @v.ClaseDisponibilidad">@(v.Capacidad == null ? "Sin aeronave" : v.AsientosOcupados + "/" + v.Capacidad)</span></td>
+                                </tr>
+                            }
+                            @if (grupo.Item2.Count == 0)
+                            {
+                                <tr><td colspan="5" class="text-muted">Sin vuelos programados.</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    }
+</div>

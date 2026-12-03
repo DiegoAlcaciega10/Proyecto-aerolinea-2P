@@ -1,0 +1,79 @@
+@using Microsoft.AspNetCore.Mvc.Rendering
+@model List<Reserva>
+@{
+    ViewBag.Title = "Reservas";
+}
+
+<h2>Reservas</h2>
+
+@if (TempData["Mensaje"] != null)
+{
+    <div class="alert alert-info" role="alert">@TempData["Mensaje"]</div>
+}
+
+<form method="get" class="row g-2 mb-4">
+    <div class="col-md-2">
+        <label class="form-label" for="codigo">Código</label>
+        <input type="text" id="codigo" name="codigo" value="@ViewBag.Codigo" class="form-control" placeholder="RV0000" />
+    </div>
+    <div class="col-md-2">
+        <label class="form-label" for="estado">Estado</label>
+        <select id="estado" name="estado" asp-items="(SelectList)ViewBag.Estados" class="form-select">
+            <option value="">-- Todos --</option>
+        </select>
+    </div>
+    <div class="col-md-2">
+        <label class="form-label" for="desde">Creada desde</label>
+        <input type="date" id="desde" name="desde" value="@ViewBag.Desde" class="form-control" />
+    </div>
+    <div class="col-md-2">
+        <label class="form-label" for="hasta">Hasta</label>
+        <input type="date" id="hasta" name="hasta" value="@ViewBag.Hasta" class="form-control" />
+    </div>
+    <div class="col-md-2">
+        <label class="form-label" for="usuario">Usuario</label>
+        <input type="text" id="usuario" name="usuario" value="@ViewBag.Usuario" class="form-control" placeholder="Nombre o correo" />
+    </div>
+    <div class="col-md-2 d-flex align-items-end gap-2">
+        <button type="submit" class="btn btn-primary">Filtrar</button>
+        <a asp-action="Index" class="btn btn-outline-secondary">Limpiar</a>
+    </div>
+</form>
+
+@if (Model.Count == 0)
+{
+    <div class="alert alert-info">No hay reservas que coincidan con los filtros.</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+                <tr><th>Código</th><th>Titular</th><th>Creada</th><th>Ruta</th><th>Fecha de viaje</th><th>Pasajeros</th><th>Total</th><th>Estado</th><th></th></tr>
+            </thead>
+            <tbody>
+                @foreach (var r in Model)
+                {
+                    <tr>
+                        <td>@r.CodigoTexto</td>
+                        <td>@r.TitularNombre</td>
+                        <td>@r.FechaCreacionTexto</td>
+                        <td>@r.RutaTexto</td>
+                        <td>@r.FechaViajeTexto</td>
+                        <td>@r.CantidadPasajeros</td>
+                        <td>@r.TotalTexto</td>
+                        <td><span class="badge @r.ClaseEstado">@r.EstadoTexto</span></td>
+                        <td class="text-nowrap">
+                            @Html.ActionLink("Detalle", "Details", new { id = r._id }, new { @class = "btn btn-sm btn-outline-dark" })
+                            @if (r.PuedeCancelar)
+                            {
+                                @Html.ActionLink("Cancelar", "Gestionar", new { id = r._id }, new { @class = "btn btn-sm btn-outline-danger" })
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <p class="text-muted">Se muestran hasta 200 reservas, las más recientes primero.</p>
+}

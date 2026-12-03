@@ -1,0 +1,45 @@
+@model Vuelo
+
+@{
+    ViewData["Title"] = "Nuevo vuelo";
+    ViewBag.Title = "Nuevo vuelo";
+}
+
+<h1>Nuevo vuelo</h1>
+<hr />
+<div class="row">
+    <div class="col-md-6">
+        <form asp-action="Create">
+            <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+            <div class="mb-3">
+                <label asp-for="frecuenciaIdSql" class="form-label"></label>
+                <select asp-for="frecuenciaIdSql" class="form-select" asp-items="ViewBag.Frecuencias">
+                    <option value="">-- Seleccione --</option>
+                </select>
+                <span asp-validation-for="frecuenciaIdSql" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="fechaOperacion" class="form-label"></label>
+                <input asp-for="fechaOperacion" class="form-control" />
+                <span asp-validation-for="fechaOperacion" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="aeronaveId" class="form-label"></label>
+                <select asp-for="aeronaveId" class="form-select" asp-items="ViewBag.Aeronaves">
+                    <option value="">-- Sin asignar --</option>
+                </select>
+                <span asp-validation-for="aeronaveId" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="estado" class="form-label"></label>
+                <select asp-for="estado" class="form-select" asp-items="ViewBag.Estados"></select>
+                <span asp-validation-for="estado" class="text-danger"></span>
+            </div>
+            <input type="submit" value="Crear" class="btn btn-primary" />
+        </form>
+    </div>
+</div>
+
+<div class="mt-3">
+    <a asp-action="Index">Volver a la lista</a>
+</div>

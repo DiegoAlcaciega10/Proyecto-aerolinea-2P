@@ -1,0 +1,86 @@
+@using MoldeMVC_Core.Services
+@{
+    ViewData["Title"] = "Buscar vuelos";
+    ViewBag.Title = "Buscar vuelos";
+}
+
+<h2>Buscar vuelos</h2>
+
+<div class="row">
+    <div class="col-lg-8">
+        <form method="get" asp-action="Resultados" id="formBusqueda" novalidate>
+            <p class="text-muted">Los campos marcados con * son obligatorios.</p>
+            @if (!ViewData.ModelState.IsValid)
+            {
+                <div class="alert alert-danger" role="alert">
+                    <ul class="mb-0">
+                        @foreach (var e in ViewData.ModelState.Values.SelectMany(v => v.Errors))
+                        {
+                            <li>@e.ErrorMessage</li>
+                        }
+                    </ul>
+                </div>
+            }
+            <div class="row">
+                <div class="col-md-6 mb-3">
+                    <label for="origenId" class="form-label">Origen *</label>
+                    <select id="origenId" name="origenId" class="form-select" asp-items="ViewBag.Origenes">
+                        <option value="">Seleccionar origen</option>
+                    </select>
+                </div>
+                <div class="col-md-6 mb-3">
+                    <label for="destinoId" class="form-label">Destino *</label>
+                    <select id="destinoId" name="destinoId" class="form-select" asp-items="ViewBag.Destinos">
+                        <option value="">Seleccionar destino</option>
+                    </select>
+                    <span id="mensajeDestino" class="text-danger"></span>
+                </div>
+            </div>
+            <div class="row">
+                <div class="col-md-6 mb-3">
+                    <label for="fecha" class="form-label">Fecha de salida *</label>
+                    <input type="date" id="fecha" name="fecha" class="form-control" value="@ViewData["Fecha"]" min="@ServicioReservas.AhoraEcuador.ToString("yyyy-MM-dd")" />
+                </div>
+                <div class="col-md-6 mb-3">
+                    <label for="pasajeros" class="form-label">Pasajeros *</label>
+                    <input type="number" id="pasajeros" name="pasajeros" class="form-control" min="1" max="7" value="@ViewData["Pasajeros"]" />
+                    <small class="text-muted">De 1 a 7</small>
+                </div>
+            </div>
+            <div class="form-check mb-3">
+                <input type="checkbox" class="form-check-input" id="flexible" name="flexible" value="true" />
+                <label class="form-check-label" for="flexible">Mostrar también vuelos ±3 días</label>
+            </div>
+            <div class="mb-3">
+                <button type="submit" class="btn btn-primary">Buscar</button>
+                <a asp-action="Buscar" class="btn btn-outline-secondary">Limpiar filtros</a>
+            </div>
+        </form>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="card destino">
+            <div class="card-body">
+                <h5>Días de operación</h5>
+                <ul class="mb-2">
+                    @foreach (var linea in (List<string>)ViewData["DiasOperacion"]!)
+                    {
+                        <li>@linea</li>
+                    }
+                </ul>
+                <small class="text-muted">Horarios sujetos a la programación establecida y disponibilidad real.</small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    document.getElementById('formBusqueda').addEventListener('submit', function (e) {
+        var o = document.getElementById('origenId').value, d = document.getElementById('destinoId').value;
+        document.getElementById('mensajeDestino').textContent = '';
+        if (o && o === d) {
+            document.getElementById('mensajeDestino').textContent = 'El destino debe ser distinto del origen.';
+            e.preventDefault();
+        }
+    });
+</script>

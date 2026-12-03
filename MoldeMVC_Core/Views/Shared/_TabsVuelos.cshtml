@@ -1,0 +1,18 @@
+@model string
+@{
+    var pestanas = new[]
+    {
+        new { Controlador = "Vuelos", Accion = "Index", Texto = "Vuelos por fecha" },
+        new { Controlador = "Vuelos", Accion = "Conflictos", Texto = "Conflictos de aeronave" },
+        new { Controlador = "Vuelos", Accion = "Create", Texto = "Nuevo vuelo" }
+    };
+}
+<ul class="nav nav-tabs mb-3">
+    @foreach (var p in pestanas)
+    {
+        bool activa = p.Controlador + "/" + p.Accion == Model;
+        <li class="nav-item">
+            @Html.ActionLink(p.Texto, p.Accion, p.Controlador, null, new { @class = "nav-link" + (activa ? " active" : "") })
+        </li>
+    }
+</ul>

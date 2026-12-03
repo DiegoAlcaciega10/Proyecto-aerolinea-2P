@@ -1,0 +1,27 @@
+@model MoldeMVC_Core.Models.DatosEmisor
+
+@{
+    ViewData["Title"] = "Detalle del emisor";
+}
+
+<h1>Detalle del emisor</h1>
+<hr />
+<dl class="row">
+    <dt class="col-sm-3">Nombre comercial</dt>
+    <dd class="col-sm-9">@Model.nombreComercial</dd>
+    <dt class="col-sm-3">Identificación</dt>
+    <dd class="col-sm-9">@Model.identificacion</dd>
+    <dt class="col-sm-3">Dirección</dt>
+    <dd class="col-sm-9">@Model.direccion</dd>
+    <dt class="col-sm-3">Teléfono</dt>
+    <dd class="col-sm-9">@(Model.telefono ?? "—")</dd>
+    <dt class="col-sm-3">Correo</dt>
+    <dd class="col-sm-9">@(Model.correo ?? "—")</dd>
+    <dt class="col-sm-3">Leyenda del comprobante</dt>
+    <dd class="col-sm-9">@Model.leyendaComprobante</dd>
+</dl>
+
+<div>
+    <a asp-action="Edit" asp-route-id="@Model._id">Editar</a> |
+    <a asp-action="Index">Volver</a>
+</div>

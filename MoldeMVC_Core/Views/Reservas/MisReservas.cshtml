@@ -1,0 +1,98 @@
+@using Microsoft.AspNetCore.Mvc.Rendering
+@model List<Reserva>
+@{
+    ViewBag.Title = "Mis reservas";
+}
+
+<h2>Mis reservas</h2>
+
+<p>
+    @Html.ActionLink("Buscar vuelos", "Buscar", "Vuelos", null, new { @class = "btn btn-sm btn-outline-dark" })
+</p>
+
+@if (TempData["Mensaje"] != null)
+{
+    <div class="alert alert-info" role="alert">@TempData["Mensaje"]</div>
+}
+@if (TempData["Error"] != null)
+{
+    <div class="alert alert-danger" role="alert">@TempData["Error"]</div>
+}
+
+<form method="get" class="row g-2 mb-4">
+    <div class="col-md-3">
+        <label class="form-label" for="desde">Fecha de viaje desde</label>
+        <input type="date" id="desde" name="desde" value="@ViewBag.Desde" class="form-control" />
+    </div>
+    <div class="col-md-3">
+        <label class="form-label" for="hasta">Hasta</label>
+        <input type="date" id="hasta" name="hasta" value="@ViewBag.Hasta" class="form-control" />
+    </div>
+    <div class="col-md-3">
+        <label class="form-label" for="estado">Estado</label>
+        <select id="estado" name="estado" asp-items="(SelectList)ViewBag.Estados" class="form-select">
+            <option value="">-- Todos --</option>
+        </select>
+    </div>
+    <div class="col-md-3 d-flex align-items-end gap-2">
+        <button type="submit" class="btn btn-primary">Filtrar</button>
+        <a asp-action="MisReservas" class="btn btn-outline-secondary">Limpiar</a>
+    </div>
+    @if (ViewBag.ErrorFiltro != null)
+    {
+        <div class="col-12"><span class="text-danger">@ViewBag.ErrorFiltro</span></div>
+    }
+</form>
+
+@if (!(bool)ViewBag.HayReservas)
+{
+    <div class="alert alert-info">Aún no tiene reservas.</div>
+}
+else if (Model.Count == 0)
+{
+    <div class="alert alert-info">No tiene reservas que coincidan con los filtros.</div>
+}
+else
+{
+    foreach (var r in Model.Where(x => x.EsPendiente && x.fechaExpiracion != null))
+    {
+        <div class="alert alert-warning py-2">La reserva @r.CodigoTexto expira el @r.ExpiracionTexto.</div>
+    }
+
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+                <tr><th>Código</th><th>Fecha de viaje</th><th>Ruta</th><th>Pasajeros</th><th>Total</th><th>Estado</th><th>Compra</th><th></th></tr>
+            </thead>
+            <tbody>
+                @foreach (var r in Model)
+                {
+                    <tr>
+                        <td>@r.CodigoTexto</td>
+                        <td>@r.FechaViajeTexto</td>
+                        <td>@r.RutaTexto</td>
+                        <td>@r.CantidadPasajeros</td>
+                        <td>@r.TotalTexto</td>
+                        <td><span class="badge @r.ClaseEstado">@r.EstadoTexto</span></td>
+                        <td>@(r.Compra?.estado ?? "Sin compra")</td>
+                        <td class="text-nowrap">
+                            @Html.ActionLink("Ver detalle", "Details", new { id = r._id }, new { @class = "btn btn-sm btn-outline-dark" })
+                            @if (r.Compra != null)
+                            {
+                                @Html.ActionLink("Consultar compra", "Confirmacion", "Compras", new { reservaId = r._id }, new { @class = "btn btn-sm btn-outline-dark" })
+                            }
+                            @if (r.EsPendiente)
+                            {
+                                @Html.ActionLink("Pagar", "Pagar", "Compras", new { reservaId = r._id }, new { @class = "btn btn-sm btn-primary" })
+                            }
+                            @if (r.PuedeCancelar)
+                            {
+                                @Html.ActionLink("Solicitar cancelación", "Gestionar", new { id = r._id }, new { @class = "btn btn-sm btn-outline-danger" })
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}

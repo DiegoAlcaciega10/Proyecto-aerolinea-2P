@@ -1,0 +1,56 @@
+@model Itinerario
+@{
+    ViewData["Title"] = "Itinerario";
+    ViewBag.Title = "Itinerario";
+    var vuelos = (List<Vuelo>)ViewData["Vuelos"]!;
+    int pasajeros = (int)ViewData["Pasajeros"]!;
+}
+
+<h2>@Model.nombre</h2>
+<p class="text-muted">Referencia @Model.referencia · Estado @Model.estado · @vuelos.Count @(vuelos.Count == 1 ? "tramo" : "tramos")</p>
+
+@if (vuelos.Count == 0)
+{
+    <div class="alert alert-info">Este itinerario no tiene tramos disponibles.</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+                <tr><th>Tramo</th><th>Ruta</th><th>Fecha</th><th>Salida</th><th>Llegada</th><th>Aeronave</th><th>Disponibles</th><th></th></tr>
+            </thead>
+            <tbody>
+                @for (int i = 0; i < vuelos.Count; i++)
+                {
+                    var v = vuelos[i];
+                    <tr>
+                        <td>@(i + 1)</td>
+                        <td>@v.OrigenTexto → @v.DestinoTexto</td>
+                        <td>@v.DiaTexto @v.FechaTexto</td>
+                        <td>@v.frecuencia.horaSalida.Substring(0, 5)</td>
+                        <td>@v.frecuencia.horaLlegada.Substring(0, 5)</td>
+                        <td>@v.AeronaveTexto</td>
+                        <td><span class="badge @v.ClaseDisponibilidad">@v.DisponibilidadTexto</span></td>
+                        <td><a asp-action="Disponibilidad" asp-route-id="@v._id" asp-route-pasajeros="@pasajeros">Ver asientos</a></td>
+                    </tr>
+                    @if (i < vuelos.Count - 1)
+                    {
+                        var siguiente = vuelos[i + 1];
+                        var espera = TimeSpan.Parse(siguiente.frecuencia.horaSalida) - TimeSpan.Parse(v.frecuencia.horaLlegada);
+                        <tr class="table-light">
+                            <td></td>
+                            <td colspan="7" class="text-muted">
+                                Escala en @v.ruta.destino.localidad (@v.ruta.destino.codigoIATA)@(espera > TimeSpan.Zero ? " · espera de " + (int)espera.TotalHours + " h " + espera.Minutes + " min" : "")
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+    <p class="text-muted">Horarios sujetos a la programación establecida y disponibilidad real.</p>
+}
+
+<a href="javascript:history.back()" class="btn btn-outline-dark">Regresar</a>
+<a asp-action="Buscar" class="btn btn-outline-secondary">Nueva búsqueda</a>

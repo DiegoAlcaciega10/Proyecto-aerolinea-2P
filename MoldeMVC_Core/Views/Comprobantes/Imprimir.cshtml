@@ -1,0 +1,31 @@
+@model Compra
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>@Model.ComprobanteSel!.numero - Aerolínea VIP</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <style>
+        body { padding: 24px; }
+        @@media print {
+            .no-imprimir { display: none; }
+            body { padding: 0; }
+        }
+    </style>
+</head>
+<body>
+    <div class="no-imprimir mb-3">
+        <button type="button" class="btn btn-dark" onclick="window.print()">Imprimir / Guardar como PDF</button>
+        <button type="button" class="btn btn-outline-dark" onclick="window.close()">Cerrar</button>
+    </div>
+    <partial name="_Comprobante" model="Model" />
+    <script>
+        // Abre el diálogo de impresión, donde se puede elegir "Guardar como PDF"
+        window.onload = function () { window.print(); };
+    </script>
+</body>
+</html>

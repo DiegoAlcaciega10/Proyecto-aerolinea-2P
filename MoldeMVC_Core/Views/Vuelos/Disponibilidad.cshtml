@@ -1,0 +1,66 @@
+@model Vuelo
+@{
+    ViewData["Title"] = "Disponibilidad de asientos";
+    ViewBag.Title = "Disponibilidad de asientos";
+    int pasajeros = (int)ViewData["Pasajeros"]!;
+    var hora = (DateTime)ViewData["Hora"]!;
+    int reservados = Model.Asientos.Count(a => a.Estado == "RESERVADO");
+    int ocupados = Model.Asientos.Count(a => a.Estado == "OCUPADO");
+    bool vendible = (Model.estado == "PROGRAMADO" || Model.estado == "CONFIRMADO") && Model.TieneAeronave && (Model.AsientosDisponibles ?? 0) >= pasajeros;
+    ViewData["MostrarLeyenda"] = true;
+}
+
+<h2>Disponibilidad de asientos</h2>
+
+<div class="border rounded p-2 mb-3">
+    <div class="row">
+        <div class="col-md-4"><strong>Ruta:</strong> @Model.OrigenTexto → @Model.DestinoTexto</div>
+        <div class="col-md-4"><strong>Fecha:</strong> @Model.DiaTexto @Model.FechaTexto</div>
+        <div class="col-md-4"><strong>Horario:</strong> @Model.HorarioTexto</div>
+        <div class="col-md-4"><strong>Aeronave:</strong> @Model.AeronaveTexto</div>
+        <div class="col-md-4"><strong>Capacidad:</strong> @(Model.Capacidad?.ToString() ?? "-") asientos</div>
+        <div class="col-md-4"><strong>Tarifa:</strong> @Model.PrecioTexto · <strong>Estado:</strong> @Model.estado</div>
+    </div>
+</div>
+
+@if (Model.Asientos.Count > 0)
+{
+    @await Html.PartialAsync("_MapaAsientos", Model.Asientos)
+}
+else
+{
+    <div class="alert alert-warning" role="alert">Este vuelo aún no tiene aeronave asignada; no se puede mostrar el mapa de asientos.</div>
+}
+
+<div class="row mt-3">
+    <div class="col-md-5">
+        <table class="table table-sm">
+            <tr><td>Asientos disponibles</td><td class="text-end"><strong>@Model.DisponibilidadTexto</strong></td></tr>
+            <tr><td>Reservados (pendientes de pago)</td><td class="text-end">@reservados</td></tr>
+            <tr><td>Ocupados</td><td class="text-end">@ocupados</td></tr>
+        </table>
+    </div>
+    <div class="col-md-7">
+        <div class="alert alert-light border" role="status">
+            <strong>Información:</strong> disponibilidad calculada a las @hora.ToString("HH:mm").
+            Se comprobará nuevamente al confirmar la reserva.
+        </div>
+        @if (!vendible)
+        {
+            <div class="alert alert-warning" role="alert">No hay asientos suficientes para @pasajeros @(pasajeros == 1 ? "pasajero" : "pasajeros") o el vuelo no está disponible para la venta.</div>
+        }
+    </div>
+</div>
+
+<div class="mb-3">
+    <a asp-action="Disponibilidad" asp-route-id="@Model._id" asp-route-pasajeros="@pasajeros" class="btn btn-outline-secondary">Actualizar disponibilidad</a>
+    @if (vendible)
+    {
+        <a asp-controller="Reservas" asp-action="SeleccionAsiento" asp-route-vueloId="@Model._id" asp-route-pasajeros="@pasajeros" class="btn btn-primary">Continuar</a>
+    }
+    else
+    {
+        <button class="btn btn-primary" disabled>Continuar</button>
+    }
+    <a href="javascript:history.back()" class="btn btn-outline-dark">Regresar a resultados</a>
+</div>

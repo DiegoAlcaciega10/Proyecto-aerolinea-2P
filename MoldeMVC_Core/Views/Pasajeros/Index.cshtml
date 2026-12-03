@@ -1,0 +1,50 @@
+@model IEnumerable<MoldeMVC_Core.Models.Pasajero>
+
+@{
+    ViewData["Title"] = "Pasajeros";
+}
+
+<h1>Pasajeros</h1>
+
+<form method="get" asp-action="Index" class="row g-2 mb-3">
+    <div class="col-md-6">
+        <input type="text" name="q" value="@ViewData["Busqueda"]" class="form-control" placeholder="Buscar por documento o nombre" />
+    </div>
+    <div class="col-auto">
+        <button type="submit" class="btn btn-primary">Buscar</button>
+        <a asp-action="Index" class="btn btn-outline-dark">Limpiar</a>
+        <a asp-action="Create" class="btn btn-primary">Nuevo pasajero</a>
+    </div>
+</form>
+
+<table class="table table-striped">
+    <thead>
+        <tr>
+            <th>Documento</th>
+            <th>Nombre</th>
+            <th>Correo</th>
+            <th>Teléfono</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var item in Model)
+        {
+            <tr>
+                <td>@item.DocumentoTexto</td>
+                <td>@item.NombreCompleto</td>
+                <td>@item.correo</td>
+                <td>@item.telefono</td>
+                <td>
+                    <a asp-action="Details" asp-route-id="@item._id">Detalle y asignaciones</a> |
+                    <a asp-action="Edit" asp-route-id="@item._id">Editar</a> |
+                    <a asp-action="Delete" asp-route-id="@item._id">Eliminar</a>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+@if (!Model.Any())
+{
+    <p class="text-muted">No se encontraron pasajeros.</p>
+}

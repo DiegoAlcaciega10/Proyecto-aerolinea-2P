@@ -1,0 +1,28 @@
+@model MoldeMVC_Core.Models.Ruta
+
+@{
+    ViewData["Title"] = "Eliminar ruta";
+}
+
+<h1>Eliminar ruta</h1>
+<h4>¿Seguro que desea eliminar esta ruta?</h4>
+<hr />
+<dl class="row">
+    <dt class="col-sm-3">Ruta</dt>
+    <dd class="col-sm-9">@Model.RutaTexto</dd>
+    <dt class="col-sm-3">Origen</dt>
+    <dd class="col-sm-9">@Model.origen.nombre (@Model.origen.localidad)</dd>
+    <dt class="col-sm-3">Destino</dt>
+    <dd class="col-sm-9">@Model.destino.nombre (@Model.destino.localidad)</dd>
+    <dt class="col-sm-3">Tarifa referencial</dt>
+    <dd class="col-sm-9">$ @Model.tarifaReferencial.ToString("N2", System.Globalization.CultureInfo.InvariantCulture)</dd>
+    <dt class="col-sm-3">Frecuencias</dt>
+    <dd class="col-sm-9">@Model.frecuencias.Count</dd>
+</dl>
+
+<form asp-action="Delete" asp-route-id="@Model._id">
+    <div asp-validation-summary="All" class="text-danger"></div>
+    <input type="hidden" asp-for="_id" />
+    <input type="submit" value="Eliminar" class="btn btn-danger" /> |
+    <a asp-action="Index">Volver a la lista</a>
+</form>

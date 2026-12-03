@@ -1,0 +1,74 @@
+@model Compra
+@{
+    var c = Model.ComprobanteSel!;
+    var emisor = Model.Emisor;
+    var reserva = Model.Reserva!;
+    var lineas = reserva.Asignaciones.Where(a => a.estado != "LIBERADA" || Model.Pagada).ToList();
+}
+
+<div class="border rounded p-3 comprobante">
+    <div class="d-flex justify-content-between flex-wrap">
+        <div>
+            <h4 class="mb-1">@(emisor?.nombreComercial ?? "Aerolínea VIP")</h4>
+            @if (emisor != null)
+            {
+                <div><small>Identificación: @emisor.identificacion</small></div>
+                <div><small>Dirección: @emisor.direccion</small></div>
+                @if (!string.IsNullOrEmpty(emisor.telefono)) { <div><small>Teléfono: @emisor.telefono</small></div> }
+                @if (!string.IsNullOrEmpty(emisor.correo)) { <div><small>Correo: @emisor.correo</small></div> }
+            }
+        </div>
+        <div class="text-end">
+            <h5 class="mb-1">@Compra.TipoComprobanteTexto(c.tipo)</h5>
+            <div>N.º <strong>@c.numero</strong></div>
+            <div><small>Emisión: @c.fechaEmision.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</small></div>
+            <div><small>Estado: @c.estado</small></div>
+        </div>
+    </div>
+    <hr />
+    <div class="row mb-2">
+        <div class="col-md-6"><strong>Cliente:</strong> @Model.ClienteNombre</div>
+        <div class="col-md-6"><strong>Reserva:</strong> @reserva.CodigoTexto (@reserva.EstadoTexto)</div>
+        <div class="col-md-6"><strong>Compra:</strong> @Model.EstadoTexto</div>
+        <div class="col-md-6"><strong>Moneda:</strong> @Model.moneda</div>
+    </div>
+
+    <table class="table table-sm">
+        <thead><tr><th>Pasajero</th><th>Vuelo</th><th>Ruta</th><th>Fecha y horario</th><th>Asiento</th><th class="text-end">Importe</th></tr></thead>
+        @foreach (var l in lineas)
+        {
+            <tr>
+                <td>@l.PasajeroTexto</td>
+                <td>@l.VueloTexto</td>
+                <td>@l.RutaTexto</td>
+                <td>@l.HorarioTexto</td>
+                <td>@l.AsientoCodigo</td>
+                <td class="text-end">@l.ImporteTexto</td>
+            </tr>
+        }
+        <tr>
+            <td colspan="5"><strong>@(c.tipo == "NOTA_CREDITO" ? "Total acreditado" : "Total")</strong></td>
+            <td class="text-end"><strong>@Model.TotalTexto</strong></td>
+        </tr>
+    </table>
+
+    @if (Model.pagos.Count > 0)
+    {
+        <h6>Pagos</h6>
+        <table class="table table-sm">
+            <thead><tr><th>Operación</th><th>Fecha</th><th>Método</th><th>Estado</th><th class="text-end">Importe</th></tr></thead>
+            @foreach (var p in Model.pagos)
+            {
+                <tr>
+                    <td>@p.codigoOperacion</td>
+                    <td>@p.fechaPago.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                    <td>@(Model.NombresMetodo.GetValueOrDefault(p.metodoPago, p.metodoPago).Replace(" (simulación académica)", "")) · @Model.NombresMarca.GetValueOrDefault(p.marcaTarjeta, p.marcaTarjeta) **** @p.ultimosCuatroDigitos</td>
+                    <td>@p.estado</td>
+                    <td class="text-end">@p.importe.ToString("N2") @Model.moneda</td>
+                </tr>
+            }
+        </table>
+    }
+
+    <div class="alert alert-secondary mb-0"><strong>Información:</strong> @(emisor?.leyendaComprobante ?? "Comprobante académico sin validez tributaria.")</div>
+</div>

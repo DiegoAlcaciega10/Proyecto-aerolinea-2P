@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>@ViewData["Title"] - Aerolínea VIP</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="~/Content/Site.css" />
+</head>
+<body>
+    @{
+        var esSuper = User.IsInRole("Superusuario");
+        var esAdmin = User.IsInRole("Administrador");
+        var esCounter = User.IsInRole("Counter");
+        var esPasajero = User.IsInRole("Pasajero");
+    }
+    <nav class="navbar navbar-expand-lg navbar-dark navbar-vip">
+        <div class="container">
+            <a class="navbar-brand" asp-area="" asp-controller="Home" asp-action="Index">AEROLÍNEA VIP</a>
+            <button type="button" class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#menuPrincipal" title="Alternar navegación"
+                    aria-controls="menuPrincipal" aria-expanded="false" aria-label="Alternar navegación">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="menuPrincipal">
+                <ul class="navbar-nav me-auto mb-2 mb-lg-0">
+                    <li class="nav-item"><a class="nav-link" asp-area="" asp-controller="Home" asp-action="Index">Inicio</a></li>
+                    <li class="nav-item"><a class="nav-link" asp-area="" asp-controller="Vuelos" asp-action="Buscar">Vuelos</a></li>
+                    @if (esPasajero)
+                    {
+                        <li class="nav-item"><a class="nav-link" asp-area="" asp-controller="Reservas" asp-action="MisReservas">Mis reservas</a></li>
+                        <li class="nav-item"><a class="nav-link" asp-area="" asp-controller="CheckIn" asp-action="Index">Check-in</a></li>
+                        <li class="nav-item"><a class="nav-link" asp-area="" asp-controller="Comprobantes" asp-action="Index">Comprobantes</a></li>
+                        <li class="nav-item"><a class="nav-link" asp-area="Identity" asp-page="/Account/Manage/Index">Mi perfil</a></li>
+                    }
+                    @if (esCounter || esAdmin || esSuper)
+                    {
+                        <li class="nav-item"><a class="nav-link" asp-area="" asp-controller="Counter" asp-action="Index">Counter</a></li>
+                    }
+                    @if (esAdmin || esSuper)
+                    {
+                        <li class="nav-item dropdown">
+                            <a class="nav-link dropdown-toggle" href="#" id="menuAdmin" role="button" data-bs-toggle="dropdown" aria-expanded="false">Administración</a>
+                            <ul class="dropdown-menu" aria-labelledby="menuAdmin">
+                                <li><a class="dropdown-item" asp-area="" asp-controller="Admin" asp-action="Index">Dashboard</a></li>
+                                <li><a class="dropdown-item" asp-area="" asp-controller="Vuelos" asp-action="Index">Vuelos</a></li>
+                                <li><a class="dropdown-item" asp-area="" asp-controller="Itinerarios" asp-action="Index">Itinerarios</a></li>
+                                <li><a class="dropdown-item" asp-area="" asp-controller="Rutas" asp-action="Index">Rutas</a></li>
+                                <li><a class="dropdown-item" asp-area="" asp-controller="Aeropuertos" asp-action="Index">Aeropuertos</a></li>
+                                <li><a class="dropdown-item" asp-area="" asp-controller="Aeronaves" asp-action="Index">Aeronaves</a></li>
+                                <li><a class="dropdown-item" asp-area="" asp-controller="Pasajeros" asp-action="Index">Pasajeros</a></li>
+                                <li><a class="dropdown-item" asp-area="" asp-controller="Reservas" asp-action="Index">Reservas</a></li>
+                                <li><a class="dropdown-item" asp-area="" asp-controller="Catalogos" asp-action="Index">Catálogos</a></li>
+                                <li><a class="dropdown-item" asp-area="" asp-controller="DatosEmisor" asp-action="Index">Datos del emisor</a></li>
+                                <li><a class="dropdown-item" asp-area="" asp-controller="Usuarios" asp-action="Index">Usuarios</a></li>
+                                <li><a class="dropdown-item" asp-area="" asp-controller="Admin" asp-action="Reportes">Reportes</a></li>
+                            </ul>
+                        </li>
+                    }
+                    @if (esSuper)
+                    {
+                        <li class="nav-item"><a class="nav-link" asp-area="" asp-controller="Roles" asp-action="Index">Roles</a></li>
+                    }
+                </ul>
+                <partial name="_LoginPartial" />
+            </div>
+        </div>
+    </nav>
+    <div class="container body-content">
+        @if (TempData["Error"] != null)
+        {
+            <div class="alert alert-danger alert-dismissible fade show mt-3" role="alert">
+                @TempData["Error"]
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button>
+            </div>
+        }
+        @if (TempData["Mensaje"] != null)
+        {
+            <div class="alert alert-success alert-dismissible fade show mt-3" role="alert">
+                @TempData["Mensaje"]
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button>
+            </div>
+        }
+        @RenderBody()
+        <hr />
+        <footer>
+            <p>&copy; @DateTime.Now.Year - Aerolínea VIP · Grupo 6</p>
+        </footer>
+    </div>
+
+    <script src="~/Scripts/jquery-3.7.0.min.js"></script>
+    <script src="~/Scripts/bootstrap.bundle.min.js"></script>
+    <partial name="_ValidationScriptsPartial" />
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

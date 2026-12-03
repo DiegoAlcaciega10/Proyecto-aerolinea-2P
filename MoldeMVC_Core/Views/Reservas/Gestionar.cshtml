@@ -1,0 +1,51 @@
+@model Reserva
+@{
+    ViewBag.Title = "Gestionar reserva " + Model.CodigoTexto;
+}
+
+<h2>Gestionar reserva @Model.CodigoTexto</h2>
+
+<dl class="row">
+    <dt class="col-sm-3">Estado</dt>
+    <dd class="col-sm-9"><span class="badge @Model.ClaseEstado">@Model.EstadoTexto</span></dd>
+    <dt class="col-sm-3">Titular</dt>
+    <dd class="col-sm-9">@Model.TitularNombre</dd>
+    <dt class="col-sm-3">Ruta</dt>
+    <dd class="col-sm-9">@Model.RutaTexto</dd>
+    <dt class="col-sm-3">Fecha de viaje</dt>
+    <dd class="col-sm-9">@Model.FechaViajeTexto</dd>
+    <dt class="col-sm-3">Pasajeros</dt>
+    <dd class="col-sm-9">@string.Join(", ", Model.Asignaciones.Where(a => a.Activa).Select(a => a.PasajeroTexto + " · " + a.AsientoCodigo))</dd>
+    <dt class="col-sm-3">Total</dt>
+    <dd class="col-sm-9">@Model.TotalTexto</dd>
+</dl>
+
+@if (!Model.PuedeCancelar)
+{
+    <div class="alert alert-warning" role="alert">@Model.MotivoNoCancelable</div>
+    @Html.ActionLink("Volver al detalle", "Details", new { id = Model._id }, new { @class = "btn btn-outline-dark" })
+}
+else
+{
+    @if (Model.estado == "CONFIRMADA")
+    {
+        <div class="alert alert-info" role="alert">
+            La reserva está pagada: al cancelarla se anulará la compra, se reversará el pago (simulado) y se emitirá una nota de crédito.
+        </div>
+    }
+    else
+    {
+        <div class="alert alert-info" role="alert">Al cancelar, los asientos quedarán disponibles de inmediato.</div>
+    }
+
+    <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+    <form asp-action="Gestionar" asp-route-id="@Model._id" method="post">
+        <div class="mb-3">
+            <label asp-for="motivoCancelacion" class="form-label"></label>
+            <textarea asp-for="motivoCancelacion" class="form-control" rows="3"></textarea>
+            <span asp-validation-for="motivoCancelacion" class="text-danger"></span>
+        </div>
+        <button type="submit" class="btn btn-danger" onclick="return confirm('¿Confirma la cancelación de la reserva?');">Confirmar cancelación</button>
+        @Html.ActionLink("Volver", "Details", new { id = Model._id }, new { @class = "btn btn-outline-dark" })
+    </form>
+}

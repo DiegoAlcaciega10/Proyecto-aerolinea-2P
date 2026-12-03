@@ -1,0 +1,74 @@
+@model MoldeMVC_Core.Models.Itinerario
+
+@{
+    ViewData["Title"] = "Editar itinerario";
+    var vuelos = (List<Microsoft.AspNetCore.Mvc.Rendering.SelectListItem>)ViewData["Vuelos"]!;
+    var elegidos = Model.vueloIds ?? new List<string?>();
+    int filas = Math.Max(4, elegidos.Count + 1);
+}
+
+<h1>Editar itinerario</h1>
+<hr />
+<div class="row">
+    <div class="col-md-8">
+        <form asp-action="Edit" asp-route-id="@Model._id">
+            <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+            <input type="hidden" asp-for="_id" />
+            <div class="mb-3">
+                <label asp-for="referencia" class="form-label"></label>
+                <input asp-for="referencia" class="form-control" />
+                <span asp-validation-for="referencia" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="nombre" class="form-label"></label>
+                <input asp-for="nombre" class="form-control" />
+                <span asp-validation-for="nombre" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="estado" class="form-label"></label>
+                <select asp-for="estado" class="form-select" asp-items="ViewBag.Estados"></select>
+                <span asp-validation-for="estado" class="text-danger"></span>
+            </div>
+
+            <label class="form-label">Tramos (en orden de viaje)</label>
+            <div id="filasTramos">
+                @for (int i = 0; i < filas; i++)
+                {
+                    var actual = i < elegidos.Count ? elegidos[i] : null;
+                    <div class="input-group mb-2 fila-tramo">
+                        <span class="input-group-text">Tramo @(i + 1)</span>
+                        <select name="vueloIds" class="form-select">
+                            <option value="">-- Sin vuelo --</option>
+                            @foreach (var v in vuelos)
+                            {
+                                <option value="@v.Value" selected="@(v.Value == actual)">@v.Text</option>
+                            }
+                        </select>
+                    </div>
+                }
+            </div>
+            <button type="button" class="btn btn-outline-dark btn-sm mb-2" id="agregarTramo">Agregar otro tramo</button>
+            <span asp-validation-for="vueloIds" class="text-danger d-block"></span>
+            <div class="form-text mb-3">El destino de cada tramo debe ser el origen del siguiente, con al menos 60 minutos entre la llegada y la siguiente salida.</div>
+
+            <input type="submit" value="Guardar" class="btn btn-primary" />
+        </form>
+    </div>
+</div>
+
+<div class="mt-3">
+    <a asp-action="Index">Volver a la lista</a>
+</div>
+
+@section Scripts {
+    <script>
+        document.getElementById('agregarTramo').addEventListener('click', function () {
+            var contenedor = document.getElementById('filasTramos');
+            var filas = contenedor.querySelectorAll('.fila-tramo');
+            var copia = filas[filas.length - 1].cloneNode(true);
+            copia.querySelector('select').value = '';
+            copia.querySelector('.input-group-text').textContent = 'Tramo ' + (filas.length + 1);
+            contenedor.appendChild(copia);
+        });
+    </script>
+}

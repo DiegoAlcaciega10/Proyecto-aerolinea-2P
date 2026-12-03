@@ -1,0 +1,69 @@
+@model Compra
+@{
+    ViewData["Title"] = "Confirmación de compra";
+    var reserva = Model.Reserva!;
+    var ultimo = Model.UltimoPago;
+}
+
+<h2>Confirmación de compra o reserva</h2>
+
+<div class="alert alert-@Model.TipoMensaje" role="alert">@Model.Mensaje</div>
+
+<div class="d-flex flex-wrap gap-3 mb-3">
+    <div class="border rounded p-2 text-center" style="min-width: 160px;">
+        <small class="text-muted d-block">Reserva</small>
+        <span class="badge @reserva.ClaseEstado">@reserva.EstadoTexto</span>
+    </div>
+    <div class="border rounded p-2 text-center" style="min-width: 160px;">
+        <small class="text-muted d-block">Compra</small>
+        <span class="badge @Model.ClaseEstado">@Model.EstadoTexto</span>
+    </div>
+    <div class="border rounded p-2 text-center" style="min-width: 160px;">
+        <small class="text-muted d-block">Último pago simulado</small>
+        <strong>@(ultimo?.estado ?? "SIN PAGO")</strong>
+    </div>
+</div>
+
+<h5>Detalle · Reserva @reserva.CodigoTexto</h5>
+<table class="table table-sm">
+    <thead><tr><th>Vuelo</th><th>Ruta</th><th>Fecha y horario</th><th>Pasajero</th><th>Asiento</th><th class="text-end">Importe</th></tr></thead>
+    @foreach (var a in reserva.Asignaciones.Where(a => a.Activa))
+    {
+        <tr>
+            <td>@a.VueloTexto</td>
+            <td>@a.RutaTexto</td>
+            <td>@a.HorarioTexto</td>
+            <td>@a.PasajeroTexto</td>
+            <td>@a.AsientoCodigo</td>
+            <td class="text-end">@a.ImporteTexto</td>
+        </tr>
+    }
+</table>
+
+<table class="table table-sm" style="max-width: 560px;">
+    <tr><td>Total</td><td><strong>@Model.TotalTexto</strong></td></tr>
+    @if (ultimo != null)
+    {
+        <tr><td>Método</td><td>@Model.MetodoTexto</td></tr>
+        <tr><td>Código de operación</td><td>@ultimo.codigoOperacion</td></tr>
+        <tr><td>Intentos de pago</td><td>@Model.pagos.Count</td></tr>
+    }
+    @if (Model.PuedePagar && reserva.fechaExpiracion.HasValue)
+    {
+        <tr><td>Reserva retenida hasta</td><td>@reserva.ExpiracionTexto</td></tr>
+    }
+</table>
+
+<div class="mb-3">
+    <a class="btn btn-outline-dark" asp-controller="Reservas" asp-action="Details" asp-route-id="@reserva._id">Ver reserva</a>
+    @if (Model.Pagada)
+    {
+        <a class="btn btn-dark" asp-controller="Comprobantes" asp-action="Index">Consultar comprobante</a>
+        <a class="btn btn-outline-dark" asp-controller="CheckIn" asp-action="Index" asp-route-codigo="@reserva.CodigoTexto">Check-in</a>
+    }
+    @if (Model.PuedePagar)
+    {
+        <a class="btn btn-dark" asp-controller="Compras" asp-action="Pagar" asp-route-reservaId="@reserva._id">@(ultimo != null && ultimo.estado == "RECHAZADO" ? "Reintentar pago" : "Pagar")</a>
+    }
+    <a class="btn btn-link" asp-controller="Home" asp-action="Index">Volver al inicio</a>
+</div>

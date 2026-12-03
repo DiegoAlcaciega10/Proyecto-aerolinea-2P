@@ -1,0 +1,47 @@
+@model MoldeMVC_Core.Models.FrecuenciaRuta
+
+@{
+    ViewData["Title"] = "Editar frecuencia";
+}
+
+<h1>Editar frecuencia</h1>
+<hr />
+<div class="row">
+    <div class="col-md-6">
+        <form asp-action="Edit" asp-route-id="@Model.idSql">
+            <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+            <input type="hidden" asp-for="idSql" />
+            <div class="mb-3">
+                <label asp-for="rutaId" class="form-label"></label>
+                <select asp-for="rutaId" class="form-select" asp-items="ViewBag.Rutas">
+                    <option value="">-- Seleccione --</option>
+                </select>
+                <span asp-validation-for="rutaId" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="diaSemana" class="form-label"></label>
+                <select asp-for="diaSemana" class="form-select" asp-items="ViewBag.DiasSemana"></select>
+                <span asp-validation-for="diaSemana" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="horaSalida" class="form-label"></label>
+                <input asp-for="horaSalida" type="time" class="form-control" />
+                <span asp-validation-for="horaSalida" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="horaLlegada" class="form-label"></label>
+                <input asp-for="horaLlegada" type="time" class="form-control" />
+                <span asp-validation-for="horaLlegada" class="text-danger"></span>
+            </div>
+            <div class="form-check mb-3">
+                <input asp-for="activa" class="form-check-input" />
+                <label asp-for="activa" class="form-check-label"></label>
+            </div>
+            <input type="submit" value="Guardar" class="btn btn-primary" />
+        </form>
+    </div>
+</div>
+
+<div class="mt-3">
+    <a asp-action="Index">Volver a la lista</a>
+</div>

@@ -1,0 +1,58 @@
+@using Microsoft.AspNetCore.Mvc.ViewFeatures
+@model Itinerario
+@{
+    ViewBag.Title = "Seleccione sus asientos";
+    int cantidad = (int)ViewBag.Cantidad;
+    var tramos = (List<Vuelo>)ViewData["Tramos"]!;
+    var seleccionados = (Dictionary<string, List<int>>)ViewData["SeleccionadosPorVuelo"]!;
+    decimal tarifa = tramos.Sum(v => v.Precio);
+}
+
+@await Html.PartialAsync("_PasosCompra", 1)
+
+<h2>Seleccione sus asientos · @Model.nombre</h2>
+
+<div class="card mb-3">
+    <div class="card-body">
+        <div><strong>Itinerario:</strong> @Model.referencia · @tramos.Count @(tramos.Count == 1 ? "tramo" : "tramos") · <strong>Tarifa por pasajero:</strong> $ @tarifa.ToString("N2", System.Globalization.CultureInfo.InvariantCulture)</div>
+        <div class="mt-2">Elija <strong>@cantidad</strong> @(cantidad == 1 ? "asiento" : "asientos") en <strong>cada tramo</strong> para @(cantidad == 1 ? "1 pasajero" : cantidad + " pasajeros"). El asiento i de cada tramo se asigna al pasajero i.</div>
+    </div>
+</div>
+
+@if (TempData["Error"] != null)
+{
+    <div class="alert alert-danger" role="alert">@TempData["Error"]</div>
+}
+<div asp-validation-summary="ModelOnly" class="text-danger"></div>
+
+<form asp-action="SeleccionItinerario" method="post">
+    <input type="hidden" name="itinerarioId" value="@Model._id" />
+    <input type="hidden" name="pasajeros" value="@cantidad" />
+
+    @for (int i = 0; i < tramos.Count; i++)
+    {
+        var v = tramos[i];
+        var marcados = seleccionados.GetValueOrDefault(v._id) ?? new List<int>();
+        var datos = new ViewDataDictionary(ViewData)
+        {
+            ["ModoSeleccion"] = true,
+            ["MaxSeleccion"] = cantidad,
+            ["MostrarLeyenda"] = i == 0,
+            ["Seleccionados"] = marcados,
+            ["NombreCampo"] = "asientos_" + v._id
+        };
+        <div class="card mb-3">
+            <div class="card-header">
+                Tramo @(i + 1) · VIP@(v.idSql.ToString("D5")) · @v.OrigenTexto → @v.DestinoTexto · @v.FechaTexto · @v.HorarioTexto
+            </div>
+            <div class="card-body">
+                @await Html.PartialAsync("_MapaAsientos", v.Asientos, datos)
+            </div>
+        </div>
+    }
+
+    <div class="mt-3">
+        <button type="submit" class="btn btn-primary">Continuar con los datos de los pasajeros</button>
+        <a asp-controller="Vuelos" asp-action="Itinerario" asp-route-id="@Model._id" asp-route-pasajeros="@cantidad" class="btn btn-outline-dark">Volver al itinerario</a>
+    </div>
+</form>

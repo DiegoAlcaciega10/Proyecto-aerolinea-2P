@@ -1,0 +1,24 @@
+@model Microsoft.AspNetCore.Identity.IdentityRole
+
+@{
+    ViewData["Title"] = "Editar rol";
+}
+
+<div class="mt-4 d-flex justify-content-center">
+    <div class="card shadow-sm p-4" style="max-width: 500px; width: 100%;">
+        <h3 class="fw-bold text-center mb-4">Editar rol</h3>
+        <form asp-action="Edit" method="post">
+            <div asp-validation-summary="All" class="text-danger mb-3"></div>
+            <input type="hidden" name="id" value="@Model.Id" />
+            <div class="mb-3">
+                <label for="roleName" class="form-label fw-semibold">Nombre del rol</label>
+                <input type="text" id="roleName" name="roleName" value="@Model.Name" class="form-control" required minlength="2" maxlength="50" data-val="true" data-val-required="El nombre del rol es obligatorio." data-val-length="El nombre del rol debe tener entre 2 y 50 caracteres." data-val-length-min="2" data-val-length-max="50" data-val-regex="Use solo letras, números y espacios." data-val-regex-pattern="^[A-Za-z0-9\u00C0-\u017F ]+$" />
+                <span class="text-danger" data-valmsg-for="roleName" data-valmsg-replace="true"></span>
+            </div>
+            <div class="d-flex justify-content-between mt-4">
+                <a asp-action="Index" class="btn btn-secondary px-4">Volver</a>
+                <button type="submit" class="btn btn-primary px-4">Actualizar</button>
+            </div>
+        </form>
+    </div>
+</div>

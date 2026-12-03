@@ -1,0 +1,90 @@
+@model List<Asignacion>
+@{
+    ViewData["Title"] = "Check-in";
+    bool personal = ViewBag.EsPersonal;
+    var codigos = (Dictionary<string, string>)ViewBag.Codigos;
+    var elegibles = (HashSet<string>)ViewBag.Elegibles;
+    var textos = (Dictionary<string, string>)ViewBag.Textos;
+}
+
+<h2>Check-in</h2>
+
+@if (ViewBag.Aviso != null)
+{
+    <div class="alert alert-info" role="alert">@ViewBag.Aviso</div>
+}
+
+@if (personal)
+{
+    <h5>Localizar reserva</h5>
+    <form method="get" id="formBuscarReserva" class="mb-4">
+        <div class="row g-2">
+            <div class="col-md-4">
+                <label for="codigo" class="form-label">Código de reserva</label>
+                <input type="text" id="codigo" name="codigo" value="@ViewBag.Codigo" class="form-control" placeholder="RV00000000" maxlength="10" />
+            </div>
+            <div class="col-md-4">
+                <label for="documento" class="form-label">Documento del pasajero</label>
+                <input type="text" id="documento" name="documento" value="@ViewBag.Documento" class="form-control" maxlength="20" />
+            </div>
+            <div class="col-md-4 d-flex align-items-end">
+                <button type="submit" class="btn btn-dark">Buscar</button>
+            </div>
+        </div>
+        <span class="text-danger" id="errorBusqueda"></span>
+    </form>
+}
+
+@if (Model.Count > 0)
+{
+    <table class="table align-middle">
+        <thead>
+            <tr><th>Reserva</th><th>Pasajero</th><th>Vuelo</th><th>Ruta</th><th>Salida</th><th>Asiento</th><th>Elegibilidad</th><th>Check-in</th><th></th></tr>
+        </thead>
+        <tbody>
+        @foreach (var a in Model)
+        {
+            var elegible = elegibles.Contains(a._id);
+            <tr>
+                <td>@codigos[a._id]</td>
+                <td>@a.PasajeroTexto</td>
+                <td>@a.VueloTexto</td>
+                <td>@a.RutaTexto</td>
+                <td>@a.HorarioTexto</td>
+                <td>@a.AsientoCodigo</td>
+                <td><span class="@(elegible ? "text-success" : "text-muted")">@textos[a._id]</span></td>
+                <td>@a.CheckInTexto</td>
+                <td>
+                    @if (elegible)
+                    {
+                        <form asp-action="Confirmar" asp-controller="CheckIn" method="post" class="d-inline">
+                            <input type="hidden" name="asignacionId" value="@a._id" />
+                            <input type="hidden" name="codigo" value="@ViewBag.Codigo" />
+                            <input type="hidden" name="documento" value="@ViewBag.Documento" />
+                            <button type="submit" class="btn btn-sm btn-dark">Hacer check-in</button>
+                        </form>
+                    }
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+<p class="text-muted">
+    El check-in se habilita @ViewBag.HorasApertura horas antes y se cierra @ViewBag.MinutosCierre minutos antes de la salida de cada vuelo,
+    solo para reservas pagadas. Los horarios se muestran en hora de Ecuador.
+</p>
+
+@section Scripts {
+    <script>
+        $(function () {
+            $('#formBuscarReserva').on('submit', function (e) {
+                $('#errorBusqueda').text('');
+                var codigo = $.trim($('#codigo').val()), doc = $.trim($('#documento').val());
+                if (!codigo && !doc) { $('#errorBusqueda').text('Indique el código de reserva o el documento del pasajero.'); e.preventDefault(); return; }
+                if (codigo && !/^RV\d{8}$/i.test(codigo)) { $('#errorBusqueda').text('El código debe tener el formato RV seguido de 8 dígitos.'); e.preventDefault(); }
+            });
+        });
+    </script>
+}

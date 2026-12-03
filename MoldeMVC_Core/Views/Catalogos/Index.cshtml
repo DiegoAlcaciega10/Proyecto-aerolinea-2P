@@ -1,0 +1,62 @@
+@model IEnumerable<MoldeMVC_Core.Models.Catalogo>
+
+@{
+    ViewData["Title"] = "Catálogos";
+    var tipoSel = ViewData["TipoSeleccionado"] as string;
+}
+
+<h1>Catálogos</h1>
+
+<form method="get" asp-action="Index" class="row g-2 mb-3">
+    <div class="col-md-4">
+        <select name="tipo" class="form-select" asp-items="ViewBag.Tipos" onchange="this.form.submit()">
+            <option value="">-- Todos los tipos --</option>
+        </select>
+    </div>
+    <div class="col-auto">
+        <noscript><button type="submit" class="btn btn-primary">Filtrar</button></noscript>
+        <a asp-action="Create" asp-route-tipo="@tipoSel" class="btn btn-primary">Nuevo registro</a>
+    </div>
+</form>
+<p class="text-muted small">Los estados del sistema (tipos que empiezan por «Estado») solo permiten editar su descripción.</p>
+
+@foreach (var grupo in Model.GroupBy(c => c.tipo))
+{
+    <h4 class="mt-4">@grupo.Key</h4>
+    <table class="table table-sm table-striped">
+        <thead>
+            <tr>
+                <th>Código</th>
+                <th>Descripción</th>
+                <th>Atributos</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var item in grupo)
+            {
+                <tr>
+                    <td>@item.codigo</td>
+                    <td>@item.descripcion</td>
+                    <td class="small text-muted">
+                        @if (item.ocupaInventario.HasValue) { <span>Ocupa inventario: @(item.ocupaInventario.Value ? "Sí" : "No"). </span> }
+                        @if (!string.IsNullOrEmpty(item.estadoVisual)) { <span>Estado visual: @item.estadoVisual. </span> }
+                        @if (item.activo.HasValue) { <span>Activo: @(item.activo.Value ? "Sí" : "No"). </span> }
+                        @if (item.activa.HasValue) { <span>Activa: @(item.activa.Value ? "Sí" : "No"). </span> }
+                        @if (item.longitudNumero.HasValue) { <span>Long. número: @item.longitudNumero. </span> }
+                        @if (item.longitudCodigoSeguridad.HasValue) { <span>Long. CVV: @item.longitudCodigoSeguridad. </span> }
+                        @if (!string.IsNullOrEmpty(item.prefijosReferencia)) { <span>Prefijos: @item.prefijosReferencia. </span> }
+                    </td>
+                    <td>
+                        <a asp-action="Details" asp-route-id="@item._id">Detalle</a> |
+                        <a asp-action="Edit" asp-route-id="@item._id">Editar</a>
+                        @if (!item.EsEstadoSistema)
+                        {
+                            <span> | </span><a asp-action="Delete" asp-route-id="@item._id">Eliminar</a>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}

@@ -1,0 +1,36 @@
+@model IEnumerable<MoldeMVC_Core.Models.Itinerario>
+
+@{
+    ViewData["Title"] = "Itinerarios";
+}
+
+<h1>Itinerarios</h1>
+<p><a asp-action="Create" class="btn btn-primary">Nuevo itinerario</a></p>
+
+<table class="table table-striped">
+    <thead>
+        <tr>
+            <th>Referencia</th>
+            <th>Nombre</th>
+            <th>Estado</th>
+            <th>Tramos</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var item in Model)
+        {
+            <tr>
+                <td>@item.referencia</td>
+                <td>@item.nombre</td>
+                <td>@item.estado</td>
+                <td>@item.tramos.Count</td>
+                <td>
+                    <a asp-action="Details" asp-route-id="@item._id">Detalle</a> |
+                    <a asp-action="Edit" asp-route-id="@item._id">Editar</a> |
+                    <a asp-action="Delete" asp-route-id="@item._id">Eliminar</a>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>

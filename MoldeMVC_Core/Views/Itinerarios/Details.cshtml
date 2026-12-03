@@ -1,0 +1,50 @@
+@using MoldeMVC_Core.Models
+@model Itinerario
+
+@{
+    ViewData["Title"] = "Detalle del itinerario";
+    var vuelos = (Dictionary<string, Vuelo>)ViewData["Vuelos"]!;
+}
+
+<h1>Itinerario @Model.referencia</h1>
+<hr />
+<dl class="row">
+    <dt class="col-sm-3">Referencia</dt>
+    <dd class="col-sm-9">@Model.referencia</dd>
+    <dt class="col-sm-3">Nombre</dt>
+    <dd class="col-sm-9">@Model.nombre</dd>
+    <dt class="col-sm-3">Estado</dt>
+    <dd class="col-sm-9">@Model.estado</dd>
+</dl>
+
+<h4>Tramos</h4>
+<table class="table table-sm">
+    <thead>
+        <tr><th>Orden</th><th>Ruta</th><th>Fecha</th><th>Horario</th><th>Estado del vuelo</th></tr>
+    </thead>
+    <tbody>
+        @foreach (var t in Model.tramos.OrderBy(t => t.orden))
+        {
+            vuelos.TryGetValue(t.vueloId, out var v);
+            <tr>
+                <td>@t.orden</td>
+                @if (v == null)
+                {
+                    <td colspan="4" class="text-muted">Vuelo no encontrado</td>
+                }
+                else
+                {
+                    <td>@v.ruta.origen.codigoIATA → @v.ruta.destino.codigoIATA (@v.ruta.origen.localidad - @v.ruta.destino.localidad)</td>
+                    <td>@v.fechaOperacion.ToString("dd/MM/yyyy")</td>
+                    <td>@(v.frecuencia.horaSalida.Length >= 5 ? v.frecuencia.horaSalida.Substring(0, 5) : v.frecuencia.horaSalida) - @(v.frecuencia.horaLlegada.Length >= 5 ? v.frecuencia.horaLlegada.Substring(0, 5) : v.frecuencia.horaLlegada)</td>
+                    <td>@v.estado</td>
+                }
+            </tr>
+        }
+    </tbody>
+</table>
+
+<div>
+    <a asp-action="Edit" asp-route-id="@Model._id">Editar</a> |
+    <a asp-action="Index">Volver a la lista</a>
+</div>

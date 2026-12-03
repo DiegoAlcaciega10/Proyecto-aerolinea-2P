@@ -1,0 +1,56 @@
+@model MoldeMVC_Core.Models.Catalogo
+
+@{
+    ViewData["Title"] = "Detalle del catálogo";
+}
+
+<h1>Detalle del registro</h1>
+<hr />
+<dl class="row">
+    <dt class="col-sm-4">Tipo</dt>
+    <dd class="col-sm-8">@Model.tipo</dd>
+    <dt class="col-sm-4">Código</dt>
+    <dd class="col-sm-8">@Model.codigo</dd>
+    <dt class="col-sm-4">Descripción</dt>
+    <dd class="col-sm-8">@Model.descripcion</dd>
+    @if (Model.ocupaInventario.HasValue)
+    {
+        <dt class="col-sm-4">Ocupa inventario</dt>
+        <dd class="col-sm-8">@(Model.ocupaInventario.Value ? "Sí" : "No")</dd>
+    }
+    @if (!string.IsNullOrEmpty(Model.estadoVisual))
+    {
+        <dt class="col-sm-4">Estado visual</dt>
+        <dd class="col-sm-8">@Model.estadoVisual</dd>
+    }
+    @if (Model.activo.HasValue)
+    {
+        <dt class="col-sm-4">Activo</dt>
+        <dd class="col-sm-8">@(Model.activo.Value ? "Sí" : "No")</dd>
+    }
+    @if (Model.activa.HasValue)
+    {
+        <dt class="col-sm-4">Activa</dt>
+        <dd class="col-sm-8">@(Model.activa.Value ? "Sí" : "No")</dd>
+    }
+    @if (Model.longitudNumero.HasValue)
+    {
+        <dt class="col-sm-4">Longitud del número</dt>
+        <dd class="col-sm-8">@Model.longitudNumero</dd>
+    }
+    @if (Model.longitudCodigoSeguridad.HasValue)
+    {
+        <dt class="col-sm-4">Longitud del código de seguridad</dt>
+        <dd class="col-sm-8">@Model.longitudCodigoSeguridad</dd>
+    }
+    @if (!string.IsNullOrEmpty(Model.prefijosReferencia))
+    {
+        <dt class="col-sm-4">Prefijos de referencia</dt>
+        <dd class="col-sm-8">@Model.prefijosReferencia</dd>
+    }
+</dl>
+
+<div>
+    <a asp-action="Edit" asp-route-id="@Model._id">Editar</a> |
+    <a asp-action="Index" asp-route-tipo="@Model.tipo">Volver a la lista</a>
+</div>

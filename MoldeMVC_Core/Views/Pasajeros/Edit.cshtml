@@ -1,0 +1,58 @@
+@model MoldeMVC_Core.Models.Pasajero
+
+@{
+    ViewData["Title"] = "Editar pasajero";
+}
+
+<h1>Editar pasajero</h1>
+<hr />
+<div class="row">
+    <div class="col-md-6">
+        <form asp-action="Edit" asp-route-id="@Model._id">
+            <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+            <input type="hidden" asp-for="_id" />
+            <div class="mb-3">
+                <label asp-for="tipoDocumentoCodigo" class="form-label"></label>
+                <select asp-for="tipoDocumentoCodigo" class="form-select" asp-items="ViewBag.TiposDocumento">
+                    <option value="">-- Seleccione --</option>
+                </select>
+                <span asp-validation-for="tipoDocumentoCodigo" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="numeroDocumento" class="form-label"></label>
+                <input asp-for="numeroDocumento" class="form-control" />
+                <span asp-validation-for="numeroDocumento" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="nombres" class="form-label"></label>
+                <input asp-for="nombres" class="form-control" />
+                <span asp-validation-for="nombres" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="apellidos" class="form-label"></label>
+                <input asp-for="apellidos" class="form-control" />
+                <span asp-validation-for="apellidos" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="fechaNacimiento" class="form-label"></label>
+                <input asp-for="fechaNacimiento" class="form-control" />
+                <span asp-validation-for="fechaNacimiento" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="correo" class="form-label"></label>
+                <input asp-for="correo" class="form-control" />
+                <span asp-validation-for="correo" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="telefono" class="form-label"></label>
+                <input asp-for="telefono" class="form-control" />
+                <span asp-validation-for="telefono" class="text-danger"></span>
+            </div>
+            <input type="submit" value="Guardar" class="btn btn-primary" />
+        </form>
+    </div>
+</div>
+
+<div class="mt-3">
+    <a asp-action="Index">Volver a la lista</a>
+</div>

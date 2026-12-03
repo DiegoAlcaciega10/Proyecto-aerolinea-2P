@@ -1,0 +1,60 @@
+@using MoldeMVC_Core.Models
+@model Pasajero
+
+@{
+    ViewData["Title"] = "Detalle del pasajero";
+    var asignaciones = (List<Asignacion>)ViewData["Asignaciones"]!;
+    var vuelos = (Dictionary<string, Vuelo>)ViewData["Vuelos"]!;
+    var estados = (Dictionary<string, string>)ViewData["EstadosAsignacion"]!;
+}
+
+<h1>@Model.NombreCompleto</h1>
+<hr />
+<dl class="row">
+    <dt class="col-sm-3">Documento</dt>
+    <dd class="col-sm-9">@Model.DocumentoTexto</dd>
+    <dt class="col-sm-3">Nombres</dt>
+    <dd class="col-sm-9">@Model.nombres</dd>
+    <dt class="col-sm-3">Apellidos</dt>
+    <dd class="col-sm-9">@Model.apellidos</dd>
+    <dt class="col-sm-3">Fecha de nacimiento</dt>
+    <dd class="col-sm-9">@(Model.fechaNacimiento?.ToString("dd/MM/yyyy") ?? "—")</dd>
+    <dt class="col-sm-3">Correo</dt>
+    <dd class="col-sm-9">@(Model.correo ?? "—")</dd>
+    <dt class="col-sm-3">Teléfono</dt>
+    <dd class="col-sm-9">@(Model.telefono ?? "—")</dd>
+    <dt class="col-sm-3">Fecha de registro</dt>
+    <dd class="col-sm-9">@Model.fechaRegistro.ToString("dd/MM/yyyy HH:mm")</dd>
+</dl>
+
+<h4>Asignaciones</h4>
+@if (asignaciones.Count == 0)
+{
+    <p class="text-muted">El pasajero no tiene asignaciones de asiento.</p>
+}
+else
+{
+    <table class="table table-sm">
+        <thead>
+            <tr><th>Vuelo</th><th>Fecha</th><th>Horario</th><th>Asiento</th><th>Estado</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var a in asignaciones)
+            {
+                vuelos.TryGetValue(a.vueloId, out var v);
+                <tr>
+                    <td>@(v == null ? "—" : v.ruta.origen.codigoIATA + " → " + v.ruta.destino.codigoIATA)</td>
+                    <td>@(v?.fechaOperacion.ToString("dd/MM/yyyy") ?? "—")</td>
+                    <td>@(v == null ? "—" : (v.frecuencia.horaSalida.Length >= 5 ? v.frecuencia.horaSalida.Substring(0, 5) : v.frecuencia.horaSalida) + " - " + (v.frecuencia.horaLlegada.Length >= 5 ? v.frecuencia.horaLlegada.Substring(0, 5) : v.frecuencia.horaLlegada))</td>
+                    <td>@a.numeroAsiento</td>
+                    <td>@(estados.TryGetValue(a.estado, out var desc) ? desc : a.estado)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+<div>
+    <a asp-action="Edit" asp-route-id="@Model._id">Editar</a> |
+    <a asp-action="Index">Volver a la lista</a>
+</div>

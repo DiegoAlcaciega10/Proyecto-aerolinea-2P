@@ -1,0 +1,29 @@
+@model Vuelo
+
+@{
+    ViewData["Title"] = "Eliminar vuelo";
+    ViewBag.Title = "Eliminar vuelo";
+}
+
+<h1>Eliminar vuelo</h1>
+<h4>¿Seguro que desea eliminar este vuelo?</h4>
+<hr />
+<dl class="row">
+    <dt class="col-sm-3">Ruta</dt>
+    <dd class="col-sm-9">@Model.RutaTexto</dd>
+    <dt class="col-sm-3">Fecha</dt>
+    <dd class="col-sm-9">@Model.DiaTexto @Model.FechaTexto</dd>
+    <dt class="col-sm-3">Horario</dt>
+    <dd class="col-sm-9">@Model.HorarioTexto</dd>
+    <dt class="col-sm-3">Aeronave</dt>
+    <dd class="col-sm-9">@Model.AeronaveTexto</dd>
+    <dt class="col-sm-3">Estado</dt>
+    <dd class="col-sm-9">@Model.estado</dd>
+</dl>
+
+<form asp-action="Delete" asp-route-id="@Model._id">
+    <div asp-validation-summary="All" class="text-danger"></div>
+    <input type="hidden" asp-for="_id" />
+    <input type="submit" value="Eliminar" class="btn btn-danger" /> |
+    <a asp-action="Index">Volver a la lista</a>
+</form>

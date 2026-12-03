@@ -1,0 +1,50 @@
+@model MoldeMVC_Core.Models.DatosEmisor
+
+@{
+    ViewData["Title"] = "Registrar datos del emisor";
+}
+
+<h1>Registrar datos del emisor</h1>
+<hr />
+<div class="row">
+    <div class="col-md-6">
+        <form asp-action="Create">
+            <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+            <div class="mb-3">
+                <label asp-for="nombreComercial" class="form-label"></label>
+                <input asp-for="nombreComercial" class="form-control" />
+                <span asp-validation-for="nombreComercial" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="identificacion" class="form-label"></label>
+                <input asp-for="identificacion" class="form-control" />
+                <span asp-validation-for="identificacion" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="direccion" class="form-label"></label>
+                <input asp-for="direccion" class="form-control" />
+                <span asp-validation-for="direccion" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="telefono" class="form-label"></label>
+                <input asp-for="telefono" class="form-control" />
+                <span asp-validation-for="telefono" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="correo" class="form-label"></label>
+                <input asp-for="correo" class="form-control" />
+                <span asp-validation-for="correo" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="leyendaComprobante" class="form-label"></label>
+                <textarea asp-for="leyendaComprobante" class="form-control" rows="3"></textarea>
+                <span asp-validation-for="leyendaComprobante" class="text-danger"></span>
+            </div>
+            <input type="submit" value="Crear" class="btn btn-primary" />
+        </form>
+    </div>
+</div>
+
+<div class="mt-3">
+    <a asp-action="Index">Volver</a>
+</div>

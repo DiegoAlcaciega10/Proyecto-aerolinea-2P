@@ -1,0 +1,66 @@
+@model List<Compra>
+@{
+    ViewData["Title"] = "Comprobantes";
+    bool personal = ViewBag.EsPersonal;
+}
+
+<h2>Comprobantes</h2>
+<p class="text-muted">Comprobantes académicos de la simulación: no tienen validez tributaria.</p>
+
+<form method="get" class="mb-4">
+    <div class="row g-2">
+        <div class="col-md-3">
+            <label for="numero" class="form-label">Número</label>
+            <input type="text" id="numero" name="numero" value="@ViewBag.Numero" class="form-control" placeholder="CNF-, ACAD-, NC-ACAD-" />
+        </div>
+        <div class="col-md-3">
+            <label for="tipo" class="form-label">Tipo</label>
+            <select id="tipo" name="tipo" class="form-select" asp-items="(SelectList)ViewBag.Tipos"><option value="">-- Todos --</option></select>
+        </div>
+        <div class="col-md-2">
+            <label for="desde" class="form-label">Desde</label>
+            <input type="date" id="desde" name="desde" value="@ViewBag.Desde" class="form-control" />
+        </div>
+        <div class="col-md-2">
+            <label for="hasta" class="form-label">Hasta</label>
+            <input type="date" id="hasta" name="hasta" value="@ViewBag.Hasta" class="form-control" />
+        </div>
+        <div class="col-md-2 d-flex align-items-end gap-2">
+            <button type="submit" class="btn btn-primary">Filtrar</button>
+            <a class="btn btn-outline-dark" asp-action="Index">Limpiar</a>
+        </div>
+    </div>
+</form>
+
+@if (Model.Count == 0)
+{
+    <div class="alert alert-info">@((bool)ViewBag.Filtrado ? "No hay comprobantes para los filtros seleccionados." : (personal ? "Aún no hay comprobantes emitidos." : "Aún no tiene comprobantes."))</div>
+}
+else
+{
+    <table class="table table-sm align-middle">
+        <thead>
+            <tr><th>Número</th><th>Tipo</th><th>Fecha</th><th>Reserva</th><th class="text-end">Importe</th><th>Estado</th><th></th></tr>
+        </thead>
+        <tbody>
+        @foreach (var c in Model)
+        {
+            foreach (var x in c.ComprobantesVista)
+            {
+                <tr>
+                    <td>@x.numero</td>
+                    <td>@Compra.TipoComprobanteTexto(x.tipo)</td>
+                    <td>@x.fechaEmision.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                    <td>@(c.Reserva?.CodigoTexto ?? "—")</td>
+                    <td class="text-end">@c.TotalTexto</td>
+                    <td><span class="badge @(x.estado == "EMITIDO" ? "text-bg-success" : "text-bg-secondary")">@x.estado</span></td>
+                    <td class="text-nowrap">
+                        <a asp-action="Ver" asp-route-id="@c._id" asp-route-numero="@x.numero">Visualizar</a> |
+                        <a asp-action="Imprimir" asp-route-id="@c._id" asp-route-numero="@x.numero" target="_blank" rel="noopener">Imprimir / PDF</a>
+                    </td>
+                </tr>
+            }
+        }
+        </tbody>
+    </table>
+}

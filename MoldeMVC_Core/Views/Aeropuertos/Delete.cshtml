@@ -1,0 +1,26 @@
+@model MoldeMVC_Core.Models.Aeropuerto
+
+@{
+    ViewData["Title"] = "Eliminar aeropuerto";
+}
+
+<h1>Eliminar aeropuerto</h1>
+<h4>¿Seguro que desea eliminar este aeropuerto?</h4>
+<hr />
+<dl class="row">
+    <dt class="col-sm-3">Código IATA</dt>
+    <dd class="col-sm-9">@Model.codigoIATA</dd>
+    <dt class="col-sm-3">Nombre</dt>
+    <dd class="col-sm-9">@Model.nombre</dd>
+    <dt class="col-sm-3">Localidad</dt>
+    <dd class="col-sm-9">@Model.localidad</dd>
+    <dt class="col-sm-3">Activo</dt>
+    <dd class="col-sm-9">@(Model.activo ? "Sí" : "No")</dd>
+</dl>
+
+<form asp-action="Delete" asp-route-id="@Model._id">
+    <div asp-validation-summary="All" class="text-danger"></div>
+    <input type="hidden" asp-for="_id" />
+    <input type="submit" value="Eliminar" class="btn btn-danger" /> |
+    <a asp-action="Index">Volver a la lista</a>
+</form>

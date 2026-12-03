@@ -1,0 +1,24 @@
+@model MoldeMVC_Core.Models.Catalogo
+
+@{
+    ViewData["Title"] = "Eliminar registro de catálogo";
+}
+
+<h1>Eliminar registro de catálogo</h1>
+<h4>¿Seguro que desea eliminar este registro?</h4>
+<hr />
+<dl class="row">
+    <dt class="col-sm-3">Tipo</dt>
+    <dd class="col-sm-9">@Model.tipo</dd>
+    <dt class="col-sm-3">Código</dt>
+    <dd class="col-sm-9">@Model.codigo</dd>
+    <dt class="col-sm-3">Descripción</dt>
+    <dd class="col-sm-9">@Model.descripcion</dd>
+</dl>
+
+<form asp-action="Delete" asp-route-id="@Model._id">
+    <div asp-validation-summary="All" class="text-danger"></div>
+    <input type="hidden" asp-for="_id" />
+    <input type="submit" value="Eliminar" class="btn btn-danger" /> |
+    <a asp-action="Index" asp-route-tipo="@Model.tipo">Volver a la lista</a>
+</form>

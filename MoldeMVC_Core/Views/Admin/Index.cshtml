@@ -1,0 +1,181 @@
+@using Microsoft.AspNetCore.Mvc.Rendering
+@using System.Globalization
+@{
+    ViewData["Title"] = "Dashboard";
+    var vuelos = (List<Vuelo>)ViewBag.Vuelos;
+    var compras = (List<Compra>)ViewBag.Compras;
+    var codigos = (Dictionary<string, string>)ViewBag.CodigosReserva;
+    var aeronaves = (List<Aeronave>)ViewBag.Aeronaves;
+    var proximo = (Dictionary<string, Vuelo?>)ViewBag.ProximoVuelo;
+    double pct = ViewBag.PorcentajeGlobal;
+    var desde = (DateTime)ViewBag.Desde;
+    var hasta = (DateTime)ViewBag.Hasta;
+    bool esSuper = User.IsInRole("Superusuario");
+    var estadosVuelo = (SelectList)ViewData["Estados"]!;
+    string Clase(double p) => p >= 90 ? "bg-danger" : p >= 60 ? "bg-warning" : "bg-success";
+}
+
+<h2>Dashboard operativo</h2>
+<p class="text-muted">Indicadores con datos reales del sistema para el período seleccionado.</p>
+
+<form method="get" asp-action="Index" class="row g-2 align-items-end mb-4">
+    <div class="col-6 col-md-3">
+        <label class="form-label" for="desde">Desde</label>
+        <input type="date" class="form-control" id="desde" name="desde" value="@desde.ToString("yyyy-MM-dd")" />
+    </div>
+    <div class="col-6 col-md-3">
+        <label class="form-label" for="hasta">Hasta</label>
+        <input type="date" class="form-control" id="hasta" name="hasta" value="@hasta.ToString("yyyy-MM-dd")" />
+    </div>
+    <div class="col-12 col-md-3">
+        <label class="form-label" for="estado">Estado del vuelo</label>
+        <select class="form-select" id="estado" name="estado" asp-items="estadosVuelo">
+            <option value="">Todos</option>
+        </select>
+    </div>
+    <div class="col-12 col-md-3">
+        <button type="submit" class="btn btn-primary">Actualizar</button>
+        <a asp-action="Index" class="btn btn-outline-dark">Restablecer</a>
+    </div>
+</form>
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+        <div class="card h-100"><div class="card-body">
+            <div class="text-muted small">Ocupación global</div>
+            <div class="fs-3 fw-bold">@pct.ToString("0.0", CultureInfo.InvariantCulture) %</div>
+            <div class="small">@ViewBag.Ocupados de @ViewBag.Capacidad asientos</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card h-100"><div class="card-body">
+            <div class="text-muted small">Reservas activas</div>
+            <div class="fs-3 fw-bold">@(ViewBag.ReservasPendientes + ViewBag.ReservasConfirmadas)</div>
+            <div class="small">@ViewBag.ReservasPendientes pendientes · @ViewBag.ReservasConfirmadas confirmadas</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card h-100"><div class="card-body">
+            <div class="text-muted small">Vuelos en el período</div>
+            <div class="fs-3 fw-bold">@vuelos.Count</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card h-100 @((int)ViewBag.SinAeronave > 0 ? "border-danger" : "")"><div class="card-body">
+            <div class="text-muted small">Vuelos sin aeronave</div>
+            <div class="fs-3 fw-bold">@ViewBag.SinAeronave</div>
+            <a asp-controller="Vuelos" asp-action="Conflictos" class="small">Ver conflictos</a>
+        </div></div>
+    </div>
+</div>
+
+<h4>Accesos rápidos</h4>
+<div class="row g-2 mb-4">
+    @{
+        var accesos = new List<(string Texto, string Controlador, string Accion)>
+        {
+            ("Administrar vuelos", "Vuelos", "Index"),
+            ("Gestionar aeronaves", "Aeronaves", "Index"),
+            ("Consultar reservas", "Reservas", "Index"),
+            ("Itinerarios", "Itinerarios", "Index"),
+            ("Rutas", "Rutas", "Index"),
+            ("Aeropuertos", "Aeropuertos", "Index"),
+            ("Pasajeros", "Pasajeros", "Index"),
+            ("Usuarios", "Usuarios", "Index"),
+            ("Reportes", "Admin", "Reportes"),
+            ("Catálogos", "Catalogos", "Index"),
+            ("Datos del emisor", "DatosEmisor", "Index"),
+            ("Conflictos de vuelos", "Vuelos", "Conflictos")
+        };
+        if (esSuper) { accesos.Insert(8, ("Roles", "Roles", "Index")); }
+    }
+    @foreach (var a in accesos)
+    {
+        <div class="col-6 col-md-4 col-lg-3">
+            <a class="btn btn-outline-dark w-100" asp-controller="@a.Controlador" asp-action="@a.Accion">@a.Texto</a>
+        </div>
+    }
+</div>
+
+<div class="row g-3">
+    <div class="col-lg-7">
+        <div class="card mb-3">
+            <div class="card-header">Ocupación de vuelos próximos</div>
+            <div class="table-responsive">
+                <table class="table table-sm mb-0 align-middle">
+                    <thead><tr><th>Vuelo</th><th>Fecha</th><th>Ruta</th><th style="min-width:140px">Ocupación</th></tr></thead>
+                    <tbody>
+                        @foreach (var v in vuelos.Take(30))
+                        {
+                            var p = v.Capacidad is > 0 ? Math.Round(v.AsientosOcupados * 100.0 / v.Capacidad.Value, 0) : 0;
+                            <tr>
+                                <td><a asp-controller="Vuelos" asp-action="Details" asp-route-id="@v._id">@v.idSql</a></td>
+                                <td>@v.FechaTexto</td>
+                                <td>@v.RutaTexto</td>
+                                <td>
+                                    @if (v.Capacidad == null)
+                                    {
+                                        <span class="badge text-bg-secondary">Sin aeronave</span>
+                                    }
+                                    else
+                                    {
+                                        <div class="progress" role="progressbar" aria-valuenow="@p" aria-valuemin="0" aria-valuemax="100">
+                                            <div class="progress-bar @Clase(p)" style="width:@p.ToString("0", CultureInfo.InvariantCulture)%">@v.AsientosOcupados/@v.Capacidad</div>
+                                        </div>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                        @if (vuelos.Count == 0)
+                        {
+                            <tr><td colspan="4" class="text-muted">No hay vuelos en el período.</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-5">
+        <div class="card mb-3">
+            <div class="card-header">Estado de la flota</div>
+            <ul class="list-group list-group-flush">
+                @foreach (var a in aeronaves)
+                {
+                    var pv = proximo.GetValueOrDefault(a._id);
+                    <li class="list-group-item">
+                        <strong>@a.matricula</strong> · @a.modelo.fabricante @a.modelo.nombre
+                        <span class="badge @(a.estado == "DISPONIBLE" ? "text-bg-success" : "text-bg-secondary")">@a.estado</span><br />
+                        <span class="small text-muted">Próximo vuelo: @(pv == null ? "ninguno asignado" : pv.FechaTexto + " · " + pv.RutaTexto)</span>
+                    </li>
+                }
+                @if (aeronaves.Count == 0)
+                {
+                    <li class="list-group-item text-muted">Sin aeronaves registradas.</li>
+                }
+            </ul>
+        </div>
+        <div class="card">
+            <div class="card-header">Compras recientes</div>
+            <div class="table-responsive">
+                <table class="table table-sm mb-0">
+                    <thead><tr><th>Reserva</th><th>Fecha</th><th class="text-end">Importe</th><th>Estado</th></tr></thead>
+                    <tbody>
+                        @foreach (var c in compras)
+                        {
+                            <tr>
+                                <td>@codigos.GetValueOrDefault(c.reservaId, "-")</td>
+                                <td>@c.fechaCompra.ToLocalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture)</td>
+                                <td class="text-end">@c.importe.ToString("N2", CultureInfo.InvariantCulture) @c.moneda</td>
+                                <td>@c.estado</td>
+                            </tr>
+                        }
+                        @if (compras.Count == 0)
+                        {
+                            <tr><td colspan="4" class="text-muted">Aún no hay compras.</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>

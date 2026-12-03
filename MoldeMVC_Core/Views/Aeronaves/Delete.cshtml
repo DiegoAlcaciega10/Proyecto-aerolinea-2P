@@ -1,0 +1,26 @@
+@model MoldeMVC_Core.Models.Aeronave
+
+@{
+    ViewData["Title"] = "Eliminar aeronave";
+}
+
+<h1>Eliminar aeronave</h1>
+<h4>¿Seguro que desea eliminar esta aeronave?</h4>
+<hr />
+<dl class="row">
+    <dt class="col-sm-3">Matrícula</dt>
+    <dd class="col-sm-9">@Model.matricula</dd>
+    <dt class="col-sm-3">Modelo</dt>
+    <dd class="col-sm-9">@Model.ModeloTexto</dd>
+    <dt class="col-sm-3">Capacidad</dt>
+    <dd class="col-sm-9">@Model.modelo.capacidadAsientos asientos</dd>
+    <dt class="col-sm-3">Estado</dt>
+    <dd class="col-sm-9">@Model.estado</dd>
+</dl>
+
+<form asp-action="Delete" asp-route-id="@Model._id">
+    <div asp-validation-summary="All" class="text-danger"></div>
+    <input type="hidden" asp-for="_id" />
+    <input type="submit" value="Eliminar" class="btn btn-danger" /> |
+    <a asp-action="Index">Volver a la lista</a>
+</form>
