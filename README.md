@@ -4,7 +4,7 @@ Sistema web monolítico (ASP.NET Core 9 MVC, **asíncrono**) para la compra, res
 
 - **SQL Server**: solo identidad (ASP.NET Core Identity) — base `AerolineaVIP_Identity_2P`.
 - **MongoDB**: todas las entidades operacionales — base `AerolineaVIP_MongoBD` (driver oficial `MongoDB.Driver`, todo con `async/await`).
-- Vistas Razor, Bootstrap 5, jQuery (validación cliente) + validación en servidor (Data Annotations en clases `*_PARTIAL.cs`).
+- Vistas Razor, Bootstrap 5, jQuery (validación cliente) + validación en servidor (Data Annotations en clases `*_Logica.cs`).
 
 ## Estructura
 
@@ -20,7 +20,7 @@ aerolinea_2p/
     Data/AerolineaMongoContext.cs    Colecciones MongoDB (equivalente a un DbContext)
     Data/ApplicationDbContext.cs     Solo Identity
     Models/Entidad.cs                Forma del documento (atributos Bson)
-    Models/Entidad_PARTIAL.cs        Metadata (Data Annotations), campos de formulario y cálculos
+    Models/Entidad_Logica.cs         Metadata (Data Annotations), campos de formulario y cálculos
     Roles/RolesUsuarios.cs           Roles y usuarios iniciales creados por código
     Filters/RedirectTo.cs            Filtro global (páginas privadas → login)
     Services/ServicioReservas.cs     Reglas de negocio de reservas (expiración, cancelación, concurrencia)
