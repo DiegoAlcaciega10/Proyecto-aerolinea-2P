@@ -5,7 +5,6 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using MoldeMVC_Core.Data;
 using MoldeMVC_Core.Models;
-using MoldeMVC_Core.Services;
 
 namespace MoldeMVC_Core.Controllers
 {
@@ -249,7 +248,7 @@ namespace MoldeMVC_Core.Controllers
         // Lista de vuelos futuros (mas los que el itinerario ya usa) y estados del catalogo
         private async Task CargarListasAsync(Itinerario form)
         {
-            var hoy = DateTime.SpecifyKind(ServicioReservas.AhoraEcuador.Date, DateTimeKind.Utc);
+            var hoy = DateTime.SpecifyKind(Vuelo.AhoraEcuador.Date, DateTimeKind.Utc);
             var elegidos = (form.vueloIds ?? new List<string?>()).Where(v => !string.IsNullOrEmpty(v)).Select(v => v!).ToList();
             var elegidosValidos = elegidos.Where(v => ObjectId.TryParse(v, out _)).ToList();
 
@@ -335,7 +334,7 @@ namespace MoldeMVC_Core.Controllers
                 else
                 {
                     // Misma regla de conexion (UTC, minimo 60 min) que usa la reserva de itinerarios
-                    var motivo = ServicioReservas.MotivoConexion(new List<Vuelo> { actual, siguiente });
+                    var motivo = Vuelo.MotivoConexion(new List<Vuelo> { actual, siguiente });
                     if (motivo != null)
                     {
                         ModelState.AddModelError(nameof(Itinerario.vueloIds), $"Tramo {i + 1} → {i + 2}: {motivo}");

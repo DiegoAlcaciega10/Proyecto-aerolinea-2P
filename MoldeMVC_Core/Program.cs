@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 using MoldeMVC_Core.Data;
@@ -23,6 +22,10 @@ cultura.NumberFormat.CurrencyDecimalSeparator = ".";
 cultura.NumberFormat.CurrencyGroupSeparator = ",";
 System.Globalization.CultureInfo.DefaultThreadCurrentCulture = cultura;
 System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = cultura;
+
+// Razor escribe tildes, ñ y flechas (→) tal cual en el HTML, sin convertirlas en &#x...;
+builder.Services.Configure<Microsoft.Extensions.WebEncoders.WebEncoderOptions>(o =>
+    o.TextEncoderSettings = new System.Text.Encodings.Web.TextEncoderSettings(System.Text.Unicode.UnicodeRanges.All));
 
 //******************** SQL Server: SOLO Identity *********************************
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection") ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
@@ -106,8 +109,6 @@ builder.Services.PostConfigure<CookieAuthenticationOptions>(IdentityConstants.Ap
 });
 builder.Services.AddTransient<IEmailSender, SmtpEmailSender>();
 
-//******************** Servicios de dominio (reglas de negocio) ******************
-builder.Services.AddScoped<ServicioReservas>();
 
 var app = builder.Build();
 

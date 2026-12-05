@@ -1,7 +1,10 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
+using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
+using MongoDB.Driver;
+using MoldeMVC_Core.Data;
 
 namespace MoldeMVC_Core.Models
 {
@@ -56,6 +59,72 @@ namespace MoldeMVC_Core.Models
             int verificador = cedula[9] - '0';
             int modulo = suma % 10;
             return (modulo == 0 && verificador == 0) || (10 - modulo == verificador);
+        }
+
+        // RF-024: copia limpia del pasajero con los datos obligatorios validados contra el catalogo.
+        // Devuelve null y el mensaje de error si falta algun dato o la cedula no es valida.
+        public Pasajero? Normalizar(IEnumerable<Catalogo> tiposDocumento, out string? error)
+        {
+            var codigoTipo = tipoDocumentoCodigo ?? tipoDocumento?.codigo;
+            var tipo = tiposDocumento.FirstOrDefault(t => t.codigo == codigoTipo);
+            var numeroDoc = (numeroDocumento ?? "").Trim();
+            var nombresLimpios = (nombres ?? "").Trim();
+            var apellidosLimpios = (apellidos ?? "").Trim();
+            if (tipo == null || numeroDoc.Length == 0 || nombresLimpios.Length == 0 || apellidosLimpios.Length == 0)
+            {
+                error = "Complete los datos obligatorios de todos los pasajeros (tipo y número de documento, nombres y apellidos).";
+                return null;
+            }
+            if (tipo.codigo == "CEDULA" && !ValidarCedula(numeroDoc))
+            {
+                error = "La cédula " + numeroDoc + " no es válida.";
+                return null;
+            }
+            error = null;
+            return new Pasajero
+            {
+                tipoDocumento = new TipoDocumentoPasajero { codigo = tipo.codigo, descripcion = tipo.descripcion },
+                numeroDocumento = numeroDoc,
+                nombres = nombresLimpios,
+                apellidos = apellidosLimpios,
+                fechaNacimiento = fechaNacimiento.HasValue ? DateTime.SpecifyKind(fechaNacimiento.Value.Date, DateTimeKind.Utc) : null,
+                correo = string.IsNullOrWhiteSpace(correo) ? null : correo.Trim(),
+                telefono = string.IsNullOrWhiteSpace(telefono) ? null : telefono.Trim()
+            };
+        }
+
+        // Busca el pasajero por (tipo, numero de documento) o lo registra si no existe (MOD-04)
+        public static async Task<(Pasajero? pasajero, string? error)> BuscarOCrearAsync(AerolineaMongoContext db, Pasajero datos)
+        {
+            var codigo = datos.tipoDocumento.codigo;
+            var numeroDoc = datos.numeroDocumento;
+            var existente = await db.Pasajeros
+                .Find(x => x.tipoDocumento.codigo == codigo && x.numeroDocumento == numeroDoc)
+                .FirstOrDefaultAsync();
+            if (existente != null)
+            {
+                return (existente, null);
+            }
+
+            datos._id = ObjectId.GenerateNewId().ToString();
+            datos.fechaRegistro = DateTime.UtcNow;
+            for (int intento = 0; ; intento++)
+            {
+                datos.idSql = await AerolineaMongoContext.SiguienteIdSqlAsync(db.Pasajeros);
+                try
+                {
+                    await db.Pasajeros.InsertOneAsync(datos);
+                    return (datos, null);
+                }
+                catch (MongoWriteException ex) when (ex.WriteError.Category == ServerErrorCategory.DuplicateKey && intento < 3)
+                {
+                    // idSql repetido por concurrencia: se recalcula
+                }
+                catch (MongoException)
+                {
+                    return (null, "No se pudo registrar al pasajero. Inténtelo nuevamente.");
+                }
+            }
         }
 
         // Validaciones que dependen de mas de un campo (se ejecutan en el servidor)

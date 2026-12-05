@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Mvc.Rendering;
 using MongoDB.Driver;
 using MoldeMVC_Core.Data;
 using MoldeMVC_Core.Models;
-using MoldeMVC_Core.Services;
 
 namespace MoldeMVC_Core.Controllers
 {
@@ -28,8 +27,8 @@ namespace MoldeMVC_Core.Controllers
         // GET: Admin
         public async Task<IActionResult> Index(DateTime? desde, DateTime? hasta, string? estado)
         {
-            var d = Utc(desde ?? ServicioReservas.AhoraEcuador);
-            var h = Utc(hasta ?? ServicioReservas.AhoraEcuador.AddDays(30));
+            var d = Utc(desde ?? Vuelo.AhoraEcuador);
+            var h = Utc(hasta ?? Vuelo.AhoraEcuador.AddDays(30));
             if (h < d) h = d;
 
             var fv = Builders<Vuelo>.Filter;
@@ -69,7 +68,7 @@ namespace MoldeMVC_Core.Controllers
             // Estado de la flota con su proximo vuelo
             var aeronaves = await _context.Aeronaves.Find(Builders<Aeronave>.Filter.Empty)
                 .SortBy(a => a.matricula).ToListAsync();
-            var hoy = Utc(ServicioReservas.AhoraEcuador);
+            var hoy = Utc(Vuelo.AhoraEcuador);
             var proximos = await _context.Vuelos
                 .Find(fv.Gte(v => v.fechaOperacion, hoy) & fv.Ne(v => v.estado, "CANCELADO") & fv.Exists(v => v.aeronave))
                 .SortBy(v => v.fechaOperacion).ToListAsync();
@@ -91,14 +90,14 @@ namespace MoldeMVC_Core.Controllers
         // GET: Admin/Reportes
         public async Task<IActionResult> Reportes(DateTime? desde, DateTime? hasta, string? agrupar, bool consultar = false)
         {
-            var d = (desde ?? ServicioReservas.AhoraEcuador.AddDays(-30)).Date;
-            var h = (hasta ?? ServicioReservas.AhoraEcuador.AddDays(30)).Date;
+            var d = (desde ?? Vuelo.AhoraEcuador.AddDays(-30)).Date;
+            var h = (hasta ?? Vuelo.AhoraEcuador.AddDays(30)).Date;
             agrupar = NormalizarAgrupacion(agrupar);
             ViewBag.Desde = d;
             ViewBag.Hasta = h;
             ViewBag.Agrupar = agrupar;
             ViewBag.Consultado = false;
-            ViewBag.Corte = ServicioReservas.AhoraEcuador;
+            ViewBag.Corte = Vuelo.AhoraEcuador;
 
             if (!consultar && desde == null && hasta == null) return View();
 
@@ -119,8 +118,8 @@ namespace MoldeMVC_Core.Controllers
         // GET: Admin/Exportar : descarga CSV generado en el servidor
         public async Task<IActionResult> Exportar(DateTime? desde, DateTime? hasta, string? agrupar)
         {
-            var d = (desde ?? ServicioReservas.AhoraEcuador.AddDays(-30)).Date;
-            var h = (hasta ?? ServicioReservas.AhoraEcuador.AddDays(30)).Date;
+            var d = (desde ?? Vuelo.AhoraEcuador.AddDays(-30)).Date;
+            var h = (hasta ?? Vuelo.AhoraEcuador.AddDays(30)).Date;
             agrupar = NormalizarAgrupacion(agrupar);
             var error = ValidarRango(d, h);
             if (error != null)

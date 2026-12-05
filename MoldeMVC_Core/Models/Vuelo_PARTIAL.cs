@@ -3,6 +3,8 @@ using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
 using MongoDB.Bson.Serialization.Attributes;
+using MongoDB.Driver;
+using MoldeMVC_Core.Data;
 
 namespace MoldeMVC_Core.Models
 {
@@ -12,7 +14,94 @@ namespace MoldeMVC_Core.Models
     [ModelMetadataType(typeof(VueloMetadata))]
     public partial class Vuelo
     {
+        // Las horas de las frecuencias son hora local de Ecuador continental (UTC-5, sin horario de verano).
         public static readonly TimeSpan DesfaseEcuador = TimeSpan.FromHours(5);
+
+        // RT-01: capacidad máxima de un Embraer Phenom 300E
+        public const int CapacidadMaxima = 7;
+
+        // DP-10: tiempo mínimo de conexión entre tramos de un itinerario
+        public const int MinutosConexion = 60;
+
+        // Hora actual de Ecuador (para mostrar al usuario y para los filtros por fecha)
+        public static DateTime AhoraEcuador => DateTime.UtcNow - DesfaseEcuador;
+
+        // =====================================================================
+        // LOGICA DE NEGOCIO: disponibilidad de asientos (MongoDB, todo async)
+        // =====================================================================
+
+        // Numeros de asiento ocupados (asignaciones PENDIENTE/CONFIRMADA) de un vuelo
+        public static async Task<HashSet<int>> ObtenerAsientosOcupadosAsync(AerolineaMongoContext db, string vueloId)
+        {
+            var ocupan = await db.ObtenerAsignacionesQueOcupanAsync(Builders<Asignacion>.Filter.Eq(a => a.vueloId, vueloId));
+            return ocupan.Select(a => a.numeroAsiento).ToHashSet();
+        }
+
+        // Asientos libres: capacidad - asignaciones vigentes (sec. 18.1: no se guarda como valor)
+        public async Task<int> DisponiblesAsync(AerolineaMongoContext db)
+        {
+            if (aeronave == null)
+            {
+                return 0;
+            }
+            var ocupados = await ObtenerAsientosOcupadosAsync(db, _id);
+            return Math.Max(0, aeronave.capacidadAsientos - ocupados.Count);
+        }
+
+        // Motivo por el que no se puede reservar el vuelo; null si está permitido
+        public static async Task<string?> MotivoNoReservableAsync(AerolineaMongoContext db, Vuelo? vuelo, int cantidadPasajeros)
+        {
+            if (vuelo == null)
+            {
+                return "El vuelo seleccionado no existe.";
+            }
+            var motivo = vuelo.MotivoNoReservable(cantidadPasajeros, DateTime.UtcNow);
+            if (motivo != null)
+            {
+                return motivo;
+            }
+
+            var ruta = await db.Rutas.Find(r => r._id == vuelo.ruta.rutaId).FirstOrDefaultAsync();
+            var frecuenciaRuta = ruta?.frecuencias.FirstOrDefault(f => f.idSql == vuelo.frecuencia.idSql);
+            var aeronaveCompleta = vuelo.aeronave == null
+                ? null
+                : await db.Aeronaves.Find(a => a._id == vuelo.aeronave.aeronaveId).FirstOrDefaultAsync();
+            motivo = vuelo.MotivoDisponibilidadOperativa(ruta?.activa == true, frecuenciaRuta?.activa == true, aeronaveCompleta?.estado);
+            if (motivo != null)
+            {
+                return motivo;
+            }
+
+            int disponibles = await vuelo.DisponiblesAsync(db);
+            if (disponibles == 0)
+            {
+                return "No quedan asientos disponibles en este vuelo.";
+            }
+            if (disponibles < cantidadPasajeros)
+            {
+                return "Solo quedan " + disponibles + " asientos disponibles.";
+            }
+            return null;
+        }
+
+        // Continuidad (destino = siguiente origen) y conexión mínima de 60 min (DP-10, PU-03); null si es válido
+        public static string? MotivoConexion(IList<Vuelo> vuelos)
+        {
+            for (int i = 0; i < vuelos.Count - 1; i++)
+            {
+                var a = vuelos[i];
+                var b = vuelos[i + 1];
+                if (a.ruta.destino.codigoIATA != b.ruta.origen.codigoIATA)
+                {
+                    return "Los tramos del itinerario no son continuos.";
+                }
+                if (b.SalidaProgramadaUtc - a.LlegadaProgramadaUtc < TimeSpan.FromMinutes(MinutosConexion))
+                {
+                    return "La conexión en " + a.ruta.destino.codigoIATA + " es menor al mínimo de " + MinutosConexion + " minutos.";
+                }
+            }
+            return null;
+        }
 
         // ---------- CAMPOS DEL FORMULARIO (no se guardan en MongoDB) ----------
         [BsonIgnore]
@@ -111,7 +200,7 @@ namespace MoldeMVC_Core.Models
                 return "Este vuelo aún no tiene aeronave asignada; sus asientos no pueden reservarse.";
             }
 
-            int capacidad = Math.Min(7, aeronave.capacidadAsientos);
+            int capacidad = Math.Min(CapacidadMaxima, aeronave.capacidadAsientos);
             if (capacidad < 1)
             {
                 return "La aeronave no tiene una capacidad de asientos válida.";

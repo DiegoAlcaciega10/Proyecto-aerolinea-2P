@@ -5,7 +5,6 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using MoldeMVC_Core.Data;
 using MoldeMVC_Core.Models;
-using MoldeMVC_Core.Services;
 
 namespace MoldeMVC_Core.Controllers
 {
@@ -44,7 +43,7 @@ namespace MoldeMVC_Core.Controllers
             }
 
             // Vuelos asignados a esta aeronave (la aeronave va embebida en el vuelo)
-            var hoy = DateTime.SpecifyKind(ServicioReservas.AhoraEcuador.Date, DateTimeKind.Utc);
+            var hoy = DateTime.SpecifyKind(Vuelo.AhoraEcuador.Date, DateTimeKind.Utc);
             var proximos = await _context.Vuelos
                 .Find(Builders<Vuelo>.Filter.Eq(v => v.aeronave!.aeronaveId, id)
                     & Builders<Vuelo>.Filter.Gte(v => v.fechaOperacion, hoy))
@@ -278,7 +277,7 @@ namespace MoldeMVC_Core.Controllers
             // No pasa a NO_DISPONIBLE si tiene vuelos futuros no cancelados (se lista cuales)
             if (form.estado == "NO_DISPONIBLE" && original.estado != "NO_DISPONIBLE")
             {
-                var hoy = DateTime.SpecifyKind(ServicioReservas.AhoraEcuador.Date, DateTimeKind.Utc);
+                var hoy = DateTime.SpecifyKind(Vuelo.AhoraEcuador.Date, DateTimeKind.Utc);
                 var futuros = await _context.Vuelos
                     .Find(Builders<Vuelo>.Filter.Eq(v => v.aeronave!.aeronaveId, original._id)
                         & Builders<Vuelo>.Filter.Gte(v => v.fechaOperacion, hoy)

@@ -1,4 +1,3 @@
-@using MoldeMVC_Core.Services
 @{
     ViewData["Title"] = "Inicio";
     ViewBag.Title = "Inicio";
@@ -37,7 +36,7 @@
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label for="fecha" class="form-label">Fecha de salida *</label>
-                                    <input type="date" id="fecha" name="fecha" class="form-control" min="@ServicioReservas.AhoraEcuador.ToString("yyyy-MM-dd")" required />
+                                    <input type="date" id="fecha" name="fecha" class="form-control" min="@Vuelo.AhoraEcuador.ToString("yyyy-MM-dd")" required />
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label for="pasajeros" class="form-label">Pasajeros *</label>

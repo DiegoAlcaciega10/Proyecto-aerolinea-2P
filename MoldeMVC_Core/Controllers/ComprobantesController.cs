@@ -8,7 +8,6 @@ using MongoDB.Driver;
 using MoldeMVC_Core.Data;
 using MoldeMVC_Core.Models;
 using MoldeMVC_Core.Roles;
-using MoldeMVC_Core.Services;
 
 namespace MoldeMVC_Core.Controllers
 {
@@ -122,7 +121,7 @@ namespace MoldeMVC_Core.Controllers
                 return (null, NotFound());
             }
             // RF-033: un pasajero nunca ve comprobantes ajenos
-            if (!ServicioReservas.PuedeOperar(reserva, User))
+            if (!reserva.PuedeOperar(User))
             {
                 return (null, Forbid());
             }
@@ -135,7 +134,7 @@ namespace MoldeMVC_Core.Controllers
                 return (null, NotFound());
             }
 
-            await DetalleReservaLoader.CargarAsync(_db, reserva);
+            await reserva.CargarDetalleAsync(_db);
             var titular = await _userManager.FindByIdAsync(reserva.usuarioId);
             reserva.TitularNombre = titular == null ? "" : ((titular.Nombres ?? "") + " " + (titular.Apellidos ?? "")).Trim();
             compra.ClienteNombre = reserva.TitularNombre.Length > 0 ? reserva.TitularNombre : (titular?.UserName ?? "");

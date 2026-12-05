@@ -2,7 +2,6 @@ using System.Net;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using MoldeMVC_Core.Data;
-using MoldeMVC_Core.Services;
 using Xunit;
 
 public sealed class CP008ItinerarioGalapagosTests : CPTestSupport, IClassFixture<AerolineaWebFactory>
@@ -24,7 +23,7 @@ public sealed class CP008ItinerarioGalapagosTests : CPTestSupport, IClassFixture
         var selected = itineraries
             .Select(i => (itinerary: i, legs: i.tramos.OrderBy(t => t.orden).ToList()))
             .FirstOrDefault(x => x.legs.All(t => byId.ContainsKey(t.vueloId))
-                && x.legs.Select(t => byId[t.vueloId]).All(v => ServicioReservas.SalidaUtc(v) > now));
+                && x.legs.Select(t => byId[t.vueloId]).All(v => v.SalidaProgramadaUtc > now));
 
         Assert.NotNull(selected.itinerary);
         var orderedFlights = selected.legs.Select(t => byId[t.vueloId]).ToList();

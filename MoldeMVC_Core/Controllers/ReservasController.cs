@@ -9,22 +9,17 @@ using MongoDB.Driver;
 using MoldeMVC_Core.Data;
 using MoldeMVC_Core.Models;
 using MoldeMVC_Core.Roles;
-using MoldeMVC_Core.Services;
 
 namespace MoldeMVC_Core.Controllers
 {
     [Authorize]
     public class ReservasController : Controller
     {
-        private readonly AerolineaMongoContext _db;
-        private readonly ServicioReservas _servicio;
-        private readonly UserManager<ApplicationUser> _userManager;
+        private readonly AerolineaMongoContext _db;        private readonly UserManager<ApplicationUser> _userManager;
 
-        public ReservasController(AerolineaMongoContext db, ServicioReservas servicio, UserManager<ApplicationUser> userManager)
+        public ReservasController(AerolineaMongoContext db, UserManager<ApplicationUser> userManager)
         {
-            _db = db;
-            _servicio = servicio;
-            _userManager = userManager;
+            _db = db;            _userManager = userManager;
         }
 
         private string UsuarioActualId => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
@@ -48,15 +43,15 @@ namespace MoldeMVC_Core.Controllers
         [HttpGet]
         public async Task<IActionResult> SeleccionAsiento(string? vueloId, int pasajeros = 1)
         {
-            int cantidad = Math.Min(ServicioReservas.CapacidadMaxima, Math.Max(1, pasajeros));
+            int cantidad = Math.Min(Vuelo.CapacidadMaxima, Math.Max(1, pasajeros));
             if (string.IsNullOrEmpty(vueloId) || !ObjectId.TryParse(vueloId, out _))
             {
                 return NotFound();
             }
 
-            await _servicio.ProcesarExpiracionesAsync();
+            await Reserva.ProcesarExpiracionesAsync(_db);
             var vuelo = await _db.Vuelos.Find(v => v._id == vueloId).FirstOrDefaultAsync();
-            var motivo = await _servicio.MotivoNoReservableAsync(vuelo, cantidad);
+            var motivo = await Vuelo.MotivoNoReservableAsync(_db, vuelo, cantidad);
             if (motivo != null || vuelo == null)
             {
                 TempData["Mensaje"] = motivo ?? "El vuelo seleccionado no existe.";
@@ -71,15 +66,15 @@ namespace MoldeMVC_Core.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> SeleccionAsiento(string? vueloId, int pasajeros, int[]? asientos)
         {
-            int cantidad = Math.Min(ServicioReservas.CapacidadMaxima, Math.Max(1, pasajeros));
+            int cantidad = Math.Min(Vuelo.CapacidadMaxima, Math.Max(1, pasajeros));
             if (string.IsNullOrEmpty(vueloId) || !ObjectId.TryParse(vueloId, out _))
             {
                 return NotFound();
             }
 
-            await _servicio.ProcesarExpiracionesAsync();
+            await Reserva.ProcesarExpiracionesAsync(_db);
             var vuelo = await _db.Vuelos.Find(v => v._id == vueloId).FirstOrDefaultAsync();
-            var motivo = await _servicio.MotivoNoReservableAsync(vuelo, cantidad);
+            var motivo = await Vuelo.MotivoNoReservableAsync(_db, vuelo, cantidad);
             if (motivo != null || vuelo == null)
             {
                 TempData["Mensaje"] = motivo ?? "El vuelo seleccionado no existe.";
@@ -94,10 +89,10 @@ namespace MoldeMVC_Core.Controllers
             }
             else
             {
-                var ocupados = await _servicio.ObtenerAsientosOcupadosAsync(vueloId);
+                var ocupados = await Vuelo.ObtenerAsientosOcupadosAsync(_db, vueloId);
                 if (elegidos.Any(ocupados.Contains))
                 {
-                    error = ServicioReservas.MensajeAsientoNoDisponible + ".";
+                    error = Reserva.MensajeAsientoNoDisponible + ".";
                 }
             }
 
@@ -144,7 +139,7 @@ namespace MoldeMVC_Core.Controllers
         [HttpGet]
         public async Task<IActionResult> SeleccionItinerario(string? itinerarioId, int pasajeros = 1)
         {
-            int cantidad = Math.Min(ServicioReservas.CapacidadMaxima, Math.Max(1, pasajeros));
+            int cantidad = Math.Min(Vuelo.CapacidadMaxima, Math.Max(1, pasajeros));
             if (string.IsNullOrEmpty(itinerarioId) || !ObjectId.TryParse(itinerarioId, out _))
             {
                 return NotFound();
@@ -170,7 +165,7 @@ namespace MoldeMVC_Core.Controllers
         [ActionName("SeleccionItinerario")]
         public async Task<IActionResult> SeleccionItinerarioPost(string? itinerarioId, int pasajeros)
         {
-            int cantidad = Math.Min(ServicioReservas.CapacidadMaxima, Math.Max(1, pasajeros));
+            int cantidad = Math.Min(Vuelo.CapacidadMaxima, Math.Max(1, pasajeros));
             if (string.IsNullOrEmpty(itinerarioId) || !ObjectId.TryParse(itinerarioId, out _))
             {
                 return NotFound();
@@ -200,10 +195,10 @@ namespace MoldeMVC_Core.Controllers
                     error = "Seleccione exactamente " + cantidad + (cantidad == 1 ? " asiento" : " asientos") + " en cada tramo.";
                     break;
                 }
-                var ocupados = await _servicio.ObtenerAsientosOcupadosAsync(v._id);
+                var ocupados = await Vuelo.ObtenerAsientosOcupadosAsync(_db, v._id);
                 if (elegidos.Any(ocupados.Contains))
                 {
-                    error = ServicioReservas.MensajeAsientoNoDisponible + ".";
+                    error = Reserva.MensajeAsientoNoDisponible + ".";
                     break;
                 }
                 porVuelo[v._id] = elegidos;
@@ -237,7 +232,7 @@ namespace MoldeMVC_Core.Controllers
         // Carga el itinerario y sus vuelos en orden; error != null si no se puede reservar
         private async Task<(Itinerario? itinerario, List<Vuelo> vuelos, string? error)> CargarItinerarioAsync(string itinerarioId, int cantidad)
         {
-            await _servicio.ProcesarExpiracionesAsync();
+            await Reserva.ProcesarExpiracionesAsync(_db);
             var itinerario = await _db.Itinerarios.Find(i => i._id == itinerarioId).FirstOrDefaultAsync();
             if (itinerario == null)
             {
@@ -256,7 +251,7 @@ namespace MoldeMVC_Core.Controllers
             foreach (var id in ids)
             {
                 var v = encontrados.FirstOrDefault(x => x._id == id);
-                var motivo = await _servicio.MotivoNoReservableAsync(v, cantidad);
+                var motivo = await Vuelo.MotivoNoReservableAsync(_db, v, cantidad);
                 if (motivo != null || v == null)
                 {
                     return (itinerario, vuelos, motivo ?? "El vuelo seleccionado no existe.");
@@ -267,7 +262,7 @@ namespace MoldeMVC_Core.Controllers
             {
                 return (itinerario, vuelos, "El itinerario no tiene tramos.");
             }
-            var conexion = ServicioReservas.MotivoConexion(vuelos);
+            var conexion = Vuelo.MotivoConexion(vuelos);
             return (itinerario, vuelos, conexion);
         }
 
@@ -458,13 +453,13 @@ namespace MoldeMVC_Core.Controllers
                 ViewBag.Tramos = await TramosConCodigosAsync(curso);
                 ViewBag.Itinerario = itinerario;
                 ViewBag.Total = vuelosIt.Sum(v => v.ruta.tarifaReferencial) * curso.Asientos.Count;
-                ViewBag.Minutos = ServicioReservas.MinutosRetencion;
+                ViewBag.Minutos = Reserva.MinutosRetencion;
                 return View(vuelosIt[0]);
             }
 
-            await _servicio.ProcesarExpiracionesAsync();
+            await Reserva.ProcesarExpiracionesAsync(_db);
             var vuelo = await _db.Vuelos.Find(v => v._id == curso.VueloId).FirstOrDefaultAsync();
-            var motivo = await _servicio.MotivoNoReservableAsync(vuelo, curso.Asientos.Count);
+            var motivo = await Vuelo.MotivoNoReservableAsync(_db, vuelo, curso.Asientos.Count);
             if (motivo != null || vuelo == null)
             {
                 TempData["Mensaje"] = motivo ?? "El vuelo seleccionado no existe.";
@@ -474,7 +469,7 @@ namespace MoldeMVC_Core.Controllers
             ViewBag.Curso = curso;
             ViewBag.Asientos = await CodigosAsientosAsync(curso.VueloId, curso.Asientos);
             ViewBag.Total = vuelo.ruta.tarifaReferencial * curso.Asientos.Count;
-            ViewBag.Minutos = ServicioReservas.MinutosRetencion;
+            ViewBag.Minutos = Reserva.MinutosRetencion;
             return View(vuelo);
         }
 
@@ -498,19 +493,19 @@ namespace MoldeMVC_Core.Controllers
                 var porTramo = curso.Pasajeros
                     .Select((p, i) => (pasajero: p, asientos: curso.VueloIds.ToDictionary(id => id, id => curso.AsientosPorVuelo[id][i])))
                     .ToList();
-                (reserva, error) = await _servicio.CrearReservaItinerarioAsync(UsuarioActualId, curso.ItinerarioId!, porTramo);
+                (reserva, error) = await Reserva.CrearReservaItinerarioAsync(_db, UsuarioActualId, curso.ItinerarioId!, porTramo);
             }
             else
             {
                 var seleccion = curso.Pasajeros
                     .Select((p, i) => (pasajero: p, numeroAsiento: curso.Asientos[i]))
                     .ToList();
-                (reserva, error) = await _servicio.CrearReservaAsync(UsuarioActualId, curso.VueloId, seleccion);
+                (reserva, error) = await Reserva.CrearReservaAsync(_db, UsuarioActualId, curso.VueloId, seleccion);
             }
             if (reserva == null)
             {
                 TempData["Error"] = error ?? "No se pudo registrar la reserva.";
-                if (error != null && error.StartsWith(ServicioReservas.MensajeAsientoNoDisponible))
+                if (error != null && error.StartsWith(Reserva.MensajeAsientoNoDisponible))
                 {
                     return curso.EsItinerario
                         ? RedirectToAction(nameof(SeleccionItinerario), new { itinerarioId = curso.ItinerarioId, pasajeros = curso.Asientos.Count })
@@ -535,13 +530,13 @@ namespace MoldeMVC_Core.Controllers
                 return NotFound();
             }
 
-            await _servicio.ProcesarExpiracionesAsync();
+            await Reserva.ProcesarExpiracionesAsync(_db);
             var reserva = await _db.Reservas.Find(r => r._id == id).FirstOrDefaultAsync();
             if (reserva == null)
             {
                 return NotFound();
             }
-            if (!ServicioReservas.PuedeOperar(reserva, User))
+            if (!reserva.PuedeOperar(User))
             {
                 return Forbid();
             }
@@ -556,7 +551,7 @@ namespace MoldeMVC_Core.Controllers
         [HttpGet]
         public async Task<IActionResult> MisReservas(string? estado, DateTime? desde, DateTime? hasta)
         {
-            await _servicio.ProcesarExpiracionesAsync();
+            await Reserva.ProcesarExpiracionesAsync(_db);
 
             var filtro = Builders<Reserva>.Filter.Eq(r => r.usuarioId, UsuarioActualId);
             if (!string.IsNullOrEmpty(estado))
@@ -618,7 +613,7 @@ namespace MoldeMVC_Core.Controllers
 
             if (ModelState.IsValid)
             {
-                var error = await _servicio.CancelarReservaAsync(reserva._id, User, form.motivoCancelacion);
+                var error = await Reserva.CancelarReservaAsync(_db, reserva._id, User, form.motivoCancelacion);
                 if (error == null)
                 {
                     TempData["Mensaje"] = reserva.estado == "CONFIRMADA"
@@ -639,13 +634,13 @@ namespace MoldeMVC_Core.Controllers
             {
                 return (null, NotFound());
             }
-            await _servicio.ProcesarExpiracionesAsync();
+            await Reserva.ProcesarExpiracionesAsync(_db);
             var reserva = await _db.Reservas.Find(r => r._id == id).FirstOrDefaultAsync();
             if (reserva == null)
             {
                 return (null, NotFound());
             }
-            if (!ServicioReservas.PuedeOperar(reserva, User))
+            if (!reserva.PuedeOperar(User))
             {
                 return (null, Forbid());
             }
@@ -660,7 +655,7 @@ namespace MoldeMVC_Core.Controllers
         [Authorize(Roles = "Superusuario,Administrador,Counter")]
         public async Task<IActionResult> Index(string? codigo, string? estado, DateTime? desde, DateTime? hasta, string? usuario)
         {
-            await _servicio.ProcesarExpiracionesAsync();
+            await Reserva.ProcesarExpiracionesAsync(_db);
 
             var fb = Builders<Reserva>.Filter;
             var filtro = FilterDefinition<Reserva>.Empty;
@@ -784,10 +779,10 @@ namespace MoldeMVC_Core.Controllers
                     .OrderBy(a => a.vueloId).ThenBy(a => a.numeroAsiento).ToList();
                 r.Vuelos = r.Asignaciones.Select(a => a.vueloId).Distinct()
                     .Where(vuelos.ContainsKey).Select(id => vuelos[id])
-                    .OrderBy(v => ServicioReservas.SalidaUtc(v)).ToList();
+                    .OrderBy(v => v.SalidaProgramadaUtc).ToList();
                 r.Compra = compras.GetValueOrDefault(r._id);
                 r.TitularNombre = titulares.GetValueOrDefault(r.usuarioId, "(usuario no disponible)");
-                r.MotivoNoCancelable = ServicioReservas.MotivoNoCancelable(r, r.Asignaciones, r.Vuelos);
+                r.MotivoNoCancelable = r.CalcularMotivoNoCancelable(r.Asignaciones, r.Vuelos);
             }
         }
 

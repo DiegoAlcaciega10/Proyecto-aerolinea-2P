@@ -2,7 +2,6 @@ using System.Net;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using MoldeMVC_Core.Data;
-using MoldeMVC_Core.Services;
 using Xunit;
 
 public sealed class CP007VerificacionDeHorariosTests : CPTestSupport, IClassFixture<AerolineaWebFactory>
@@ -16,8 +15,7 @@ public sealed class CP007VerificacionDeHorariosTests : CPTestSupport, IClassFixt
     {
         using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AerolineaMongoContext>();
-        var service = scope.ServiceProvider.GetRequiredService<ServicioReservas>();
-        var flight = await VueloFuturoDisponibleAsync(db, service);
+        var flight = await VueloFuturoDisponibleAsync(db);
 
         using var client = Factory.CreateClient();
         var response = await client.GetAsync("/Vuelos/Disponibilidad/" + flight._id);

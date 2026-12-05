@@ -10,7 +10,6 @@ using MongoDB.Driver;
 using MoldeMVC_Core.Data;
 using MoldeMVC_Core.Models;
 using MoldeMVC_Core.Roles;
-using MoldeMVC_Core.Services;
 using Xunit;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
@@ -68,7 +67,7 @@ public abstract class CPTestSupport
         return DateTime.SpecifyKind(date, DateTimeKind.Utc);
     }
 
-    protected static async Task<Vuelo> VueloFuturoDisponibleAsync(AerolineaMongoContext db, ServicioReservas service)
+    protected static async Task<Vuelo> VueloFuturoDisponibleAsync(AerolineaMongoContext db)
     {
         var now = DateTime.UtcNow;
         var start = DateTime.SpecifyKind(now.Date, DateTimeKind.Utc);
@@ -77,8 +76,8 @@ public abstract class CPTestSupport
             && v.aeronave != null).SortBy(v => v.fechaOperacion).ToListAsync();
         foreach (var flight in flights)
         {
-            if (ServicioReservas.SalidaUtc(flight) <= now) continue;
-            if (await service.MotivoNoReservableAsync(flight, 1) == null) return flight;
+            if (flight.SalidaProgramadaUtc <= now) continue;
+            if (await Vuelo.MotivoNoReservableAsync(db, flight, 1) == null) return flight;
         }
         throw new InvalidOperationException("No hay vuelos futuros reservables en MongoDB para ejecutar este caso.");
     }

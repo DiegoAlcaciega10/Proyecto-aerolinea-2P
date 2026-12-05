@@ -17,6 +17,8 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="MongoDB.Driver" />
+    <Using Include="MoldeMVC_Core.Models" />
   </ItemGroup>
 
   <ItemGroup>

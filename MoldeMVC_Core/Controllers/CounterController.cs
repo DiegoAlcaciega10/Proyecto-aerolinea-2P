@@ -7,7 +7,6 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using MoldeMVC_Core.Data;
 using MoldeMVC_Core.Models;
-using MoldeMVC_Core.Services;
 
 namespace MoldeMVC_Core.Controllers
 {
@@ -32,7 +31,7 @@ namespace MoldeMVC_Core.Controllers
             ViewBag.Q = q;
 
             // Seguimiento de operaciones: vuelos de hoy y manana con ocupacion
-            var hoy = DateTime.SpecifyKind(ServicioReservas.AhoraEcuador.Date, DateTimeKind.Utc);
+            var hoy = DateTime.SpecifyKind(Vuelo.AhoraEcuador.Date, DateTimeKind.Utc);
             var fv = Builders<Vuelo>.Filter;
             var vuelos = await _context.Vuelos
                 .Find(fv.Gte(v => v.fechaOperacion, hoy) & fv.Lte(v => v.fechaOperacion, hoy.AddDays(1)))

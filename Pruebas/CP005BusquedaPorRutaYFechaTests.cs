@@ -2,7 +2,6 @@ using System.Net;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using MoldeMVC_Core.Data;
-using MoldeMVC_Core.Services;
 using Xunit;
 
 public sealed class CP005BusquedaPorRutaYFechaTests : CPTestSupport, IClassFixture<AerolineaWebFactory>
@@ -16,8 +15,7 @@ public sealed class CP005BusquedaPorRutaYFechaTests : CPTestSupport, IClassFixtu
     {
         using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AerolineaMongoContext>();
-        var service = scope.ServiceProvider.GetRequiredService<ServicioReservas>();
-        var flight = await VueloFuturoDisponibleAsync(db, service);
+        var flight = await VueloFuturoDisponibleAsync(db);
 
         using var client = Factory.CreateClient();
         var url = $"/Vuelos/Resultados?origenId={flight.ruta.origen.aeropuertoId}&destinoId={flight.ruta.destino.aeropuertoId}&fecha={flight.fechaOperacion:yyyy-MM-dd}&pasajeros=1";

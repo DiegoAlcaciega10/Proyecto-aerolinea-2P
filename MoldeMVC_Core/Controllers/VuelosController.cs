@@ -6,7 +6,6 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using MoldeMVC_Core.Data;
 using MoldeMVC_Core.Models;
-using MoldeMVC_Core.Services;
 
 namespace MoldeMVC_Core.Controllers
 {
@@ -17,18 +16,13 @@ namespace MoldeMVC_Core.Controllers
     {
         private const string RolesAdmin = "Superusuario,Administrador";
         private const int MaxPasajeros = 7;
-        private const int CapacidadMaxima = 7; // RT-01
 
-        private readonly AerolineaMongoContext _context;
-        private readonly ServicioReservas _servicio;
-        private static readonly string[] Dias = { "", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo" };
+        private readonly AerolineaMongoContext _context;        private static readonly string[] Dias = { "", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo" };
         private static readonly string[] EstadosVendibles = { "PROGRAMADO", "CONFIRMADO" };
 
-        public VuelosController(AerolineaMongoContext context, ServicioReservas servicio)
+        public VuelosController(AerolineaMongoContext context)
         {
-            _context = context;
-            _servicio = servicio;
-        }
+            _context = context;        }
 
         // ======================= LISTAR Y DETALLE (administracion) =======================
 
@@ -200,7 +194,7 @@ namespace MoldeMVC_Core.Controllers
                     int canceladas = 0, fallidas = 0;
                     foreach (var reservaId in reservaIds)
                     {
-                        var error = await _servicio.CancelarReservaAsync(reservaId, User,
+                        var error = await Reserva.CancelarReservaAsync(_context, reservaId, User,
                             "Cancelación por la aerolínea: el vuelo fue cancelado.", porAerolinea: true);
                         if (error == null) canceladas++; else fallidas++;
                     }
@@ -317,7 +311,7 @@ namespace MoldeMVC_Core.Controllers
                        & Builders<Vuelo>.Filter.Ne(v => v.aeronave, null);
             var ahoraUtc = DateTime.UtcNow;
             var vuelos = (await _context.Vuelos.Find(filtro).ToListAsync())
-                .Where(v => ServicioReservas.SalidaUtc(v) > ahoraUtc)
+                .Where(v => v.SalidaProgramadaUtc > ahoraUtc)
                 .OrderBy(v => v.fechaOperacion).ThenBy(v => v.frecuencia.horaSalida).ToList();
 
             // Itinerarios activos (con escalas): primer tramo sale del origen, ultimo llega al destino
@@ -338,7 +332,7 @@ namespace MoldeMVC_Core.Controllers
                 if (vs.Last().ruta.destino.aeropuertoId != destinoId) continue;
                 if (vs.First().fechaOperacion < desde || vs.First().fechaOperacion > hasta) continue;
                 if (vs.Any(v => !EstadosVendibles.Contains(v.estado) || v.aeronave == null)) continue;
-                if (ServicioReservas.SalidaUtc(vs.First()) <= ahoraUtc) continue;
+                if (vs.First().SalidaProgramadaUtc <= ahoraUtc) continue;
                 opciones.Add((it, vs));
             }
 
@@ -385,7 +379,7 @@ namespace MoldeMVC_Core.Controllers
 
             await CargarMapaAsync(vuelo);
             ViewData["Pasajeros"] = Math.Clamp(pasajeros, 1, MaxPasajeros);
-            ViewData["Hora"] = ServicioReservas.AhoraEcuador;
+            ViewData["Hora"] = Vuelo.AhoraEcuador;
             return View(vuelo);
         }
 
@@ -435,13 +429,13 @@ namespace MoldeMVC_Core.Controllers
             // 1. Aeronave con intervalos solapados (dia anterior, mismo dia o siguiente; comparacion en UTC)
             foreach (var grupo in vuelos.Where(v => v.aeronave != null).GroupBy(v => v.aeronave!.aeronaveId))
             {
-                var lista = grupo.OrderBy(v => ServicioReservas.SalidaUtc(v)).ToList();
+                var lista = grupo.OrderBy(v => v.SalidaProgramadaUtc).ToList();
                 for (int i = 0; i < lista.Count; i++)
                     for (int j = i + 1; j < lista.Count; j++)
                     {
                         if (Math.Abs((lista[j].fechaOperacion.Date - lista[i].fechaOperacion.Date).TotalDays) > 1) continue;
-                        if (ServicioReservas.SalidaUtc(lista[i]) < ServicioReservas.Llegada(lista[j]) &&
-                            ServicioReservas.SalidaUtc(lista[j]) < ServicioReservas.Llegada(lista[i]))
+                        if (lista[i].SalidaProgramadaUtc < lista[j].LlegadaProgramadaUtc &&
+                            lista[j].SalidaProgramadaUtc < lista[i].LlegadaProgramadaUtc)
                         {
                             filas.Add(new[] { "Aeronave con horarios solapados", Desc(lista[i]), lista[i].aeronave!.matricula + " también opera " + Desc(lista[j]) });
                         }
@@ -611,7 +605,7 @@ namespace MoldeMVC_Core.Controllers
                         ModelState.AddModelError(nameof(Vuelo.aeronaveId), "La aeronave seleccionada no está disponible.");
                     }
 
-                    if (aeronave.modelo.capacidadAsientos > CapacidadMaxima)
+                    if (aeronave.modelo.capacidadAsientos > Vuelo.CapacidadMaxima)
                     {
                         ModelState.AddModelError(nameof(Vuelo.aeronaveId), "La capacidad de la aeronave no puede superar los 7 asientos.");
                     }
@@ -634,12 +628,12 @@ namespace MoldeMVC_Core.Controllers
                             fechaOperacion = fecha,
                             frecuencia = new FrecuenciaVuelo { horaSalida = frecuencia.horaSalida, horaLlegada = frecuencia.horaLlegada }
                         };
-                        var salida = ServicioReservas.SalidaUtc(candidato);
-                        var llegada = ServicioReservas.Llegada(candidato);
+                        var salida = candidato.SalidaProgramadaUtc;
+                        var llegada = candidato.LlegadaProgramadaUtc;
 
                         var cruce = cercanos.FirstOrDefault(o =>
-                            salida < ServicioReservas.Llegada(o) &&
-                            ServicioReservas.SalidaUtc(o) < llegada);
+                            salida < o.LlegadaProgramadaUtc &&
+                            o.SalidaProgramadaUtc < llegada);
 
                         if (cruce != null)
                         {
@@ -738,7 +732,7 @@ namespace MoldeMVC_Core.Controllers
         }
 
         // "Hoy" en hora de Ecuador, como fecha sin hora en UTC (igual que fechaOperacion)
-        private static DateTime HoyEcuador() => DateTime.SpecifyKind(ServicioReservas.AhoraEcuador.Date, DateTimeKind.Utc);
+        private static DateTime HoyEcuador() => DateTime.SpecifyKind(Vuelo.AhoraEcuador.Date, DateTimeKind.Utc);
 
         private static string Hora(string hora) => hora.Length >= 5 ? hora.Substring(0, 5) : hora;
     }

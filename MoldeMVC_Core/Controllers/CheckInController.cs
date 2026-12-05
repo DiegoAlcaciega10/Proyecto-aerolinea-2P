@@ -8,7 +8,6 @@ using MongoDB.Driver;
 using MoldeMVC_Core.Data;
 using MoldeMVC_Core.Models;
 using MoldeMVC_Core.Roles;
-using MoldeMVC_Core.Services;
 
 namespace MoldeMVC_Core.Controllers
 {
@@ -18,15 +17,11 @@ namespace MoldeMVC_Core.Controllers
     {
         private const string MensajeDenegado = "No fue posible registrar el check-in con los datos indicados.";
 
-        private readonly AerolineaMongoContext _db;
-        private readonly ServicioReservas _servicio;
-        private readonly IConfiguration _configuration;
+        private readonly AerolineaMongoContext _db;        private readonly IConfiguration _configuration;
 
-        public CheckInController(AerolineaMongoContext db, ServicioReservas servicio, IConfiguration configuration)
+        public CheckInController(AerolineaMongoContext db, IConfiguration configuration)
         {
-            _db = db;
-            _servicio = servicio;
-            _configuration = configuration;
+            _db = db;            _configuration = configuration;
         }
 
         private string UsuarioActualId => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
@@ -46,7 +41,7 @@ namespace MoldeMVC_Core.Controllers
         {
             codigo = codigo?.Trim().ToUpperInvariant();
             documento = documento?.Trim();
-            await _servicio.ProcesarExpiracionesAsync();
+            await Reserva.ProcesarExpiracionesAsync(_db);
 
             ViewBag.Codigo = codigo;
             ViewBag.Documento = documento;
@@ -104,7 +99,7 @@ namespace MoldeMVC_Core.Controllers
 
             foreach (var reserva in reservas)
             {
-                await DetalleReservaLoader.CargarAsync(_db, reserva);
+                await reserva.CargarDetalleAsync(_db);
                 var vuelosPorId = reserva.Vuelos.ToDictionary(v => v._id);
                 foreach (var a in reserva.Asignaciones)
                 {
@@ -163,11 +158,11 @@ namespace MoldeMVC_Core.Controllers
                 return volver;
             }
 
-            await _servicio.ProcesarExpiracionesAsync();
+            await Reserva.ProcesarExpiracionesAsync(_db);
             var asignacion = await _db.Asignaciones.Find(a => a._id == asignacionId).FirstOrDefaultAsync();
             var reserva = asignacion == null ? null : await _db.Reservas.Find(r => r._id == asignacion.reservaId).FirstOrDefaultAsync();
             // CP-021: misma respuesta si no existe o no es suya (no se revelan datos ajenos)
-            if (asignacion == null || reserva == null || !ServicioReservas.PuedeOperar(reserva, User))
+            if (asignacion == null || reserva == null || !reserva.PuedeOperar(User))
             {
                 TempData["Error"] = MensajeDenegado;
                 return volver;
@@ -181,38 +176,11 @@ namespace MoldeMVC_Core.Controllers
                 return volver;
             }
 
-            try
+            // Registro atomico del check-in (logica en la clase parcial Asignacion)
+            var errorCheckIn = await Asignacion.RegistrarCheckInAsync(_db, asignacionId);
+            if (errorCheckIn != null)
             {
-                // Solo se trae el documento con el mayor checkIn.idSql (consulta ordenada + Limit 1)
-                var ultimoCheckIn = await _db.Asignaciones
-                    .Find(Builders<Asignacion>.Filter.Ne(a => a.checkIn, null))
-                    .Sort(Builders<Asignacion>.Sort.Descending("checkIn.idSql"))
-                    .Limit(1)
-                    .Project(a => a.checkIn!.idSql)
-                    .ToListAsync();
-                int idSql = (ultimoCheckIn.Count == 0 ? 0 : ultimoCheckIn[0]) + 1;
-
-                var fa = Builders<Asignacion>.Filter;
-                // Atomico: solo si no hay check-in vigente (o esta ANULADO) y la asignacion sigue CONFIRMADA
-                var filtro = fa.Eq(a => a._id, asignacionId)
-                           & fa.Eq(a => a.estado, "CONFIRMADA")
-                           & (fa.Eq(a => a.checkIn, null) | fa.Eq("checkIn.estado", "ANULADO"));
-                var resultado = await _db.Asignaciones.UpdateOneAsync(filtro,
-                    Builders<Asignacion>.Update.Set(a => a.checkIn, new CheckIn
-                    {
-                        idSql = idSql,
-                        fechaRegistro = DateTime.UtcNow,
-                        estado = "COMPLETADO"
-                    }));
-                if (resultado.ModifiedCount == 0)
-                {
-                    TempData["Error"] = "El check-in de este pasajero ya fue registrado o la reserva cambió de estado.";
-                    return volver;
-                }
-            }
-            catch (MongoException)
-            {
-                TempData["Error"] = "No se pudo registrar el check-in. Inténtelo nuevamente.";
+                TempData["Error"] = errorCheckIn;
                 return volver;
             }
 
